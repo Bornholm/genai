@@ -7,15 +7,18 @@ import (
 )
 
 // HTTPClient returns base with a transport that adds the configured headers
-// to every request, or base itself when none is configured. A nil base
-// stands for http.DefaultClient, and is returned as nil when nothing is
-// configured, so that a provider can keep its SDK's own client.
+// to every request and goes through the configured Transport, or base itself
+// when neither is configured. A nil base stands for http.DefaultClient, and is
+// returned as nil when nothing is configured, so that a provider can keep its
+// SDK's own client.
 //
 // The fixed headers replace those the SDK sets, User-Agent included. The
 // session header carries the session ID of the request context (see
-// llm.ContextWithSessionID), and is left out without one.
+// llm.ContextWithSessionID), and is left out without one. The headers are
+// set before the Transport sees the request: an instrumenting transport
+// records the request as it is sent.
 func (o CommonOptions) HTTPClient(base *http.Client) *http.Client {
-	if len(o.Headers) == 0 && o.SessionHeader == "" {
+	if len(o.Headers) == 0 && o.SessionHeader == "" && o.Transport == nil {
 		return base
 	}
 
@@ -27,11 +30,19 @@ func (o CommonOptions) HTTPClient(base *http.Client) *http.Client {
 	if next == nil {
 		next = http.DefaultTransport
 	}
-	client.Transport = &headerTransport{
-		next:          next,
-		headers:       o.Headers,
-		sessionHeader: o.SessionHeader,
+	if o.Transport != nil {
+		if wrapped := o.Transport(next); wrapped != nil {
+			next = wrapped
+		}
 	}
+	if len(o.Headers) > 0 || o.SessionHeader != "" {
+		next = &headerTransport{
+			next:          next,
+			headers:       o.Headers,
+			sessionHeader: o.SessionHeader,
+		}
+	}
+	client.Transport = next
 	return &client
 }
 

@@ -1,6 +1,10 @@
 package provider
 
-import "github.com/pkg/errors"
+import (
+	"net/http"
+
+	"github.com/pkg/errors"
+)
 
 // ClientOptions sert uniquement à identifier le provider actif (passe 1 de env.With).
 type ClientOptions struct {
@@ -23,6 +27,15 @@ type CommonOptions struct {
 	// conversation (llm.WithSessionID), for gateways that route on it, such
 	// as x-opencode-session on OpenCode Go. Empty sends no session header.
 	SessionHeader string `env:"SESSION_HEADER"`
+
+	// Transport wraps the transport of every request the provider sends,
+	// to instrument it (an OpenTelemetry otelhttp transport, for instance).
+	// It receives the transport the provider would use, and returns the one
+	// to use instead; a nil result keeps the one it received. Not read from
+	// the environment, a function cannot be: it applies to the providers of
+	// this process only, not to one served by a plugin, which instruments
+	// its own calls.
+	Transport func(http.RoundTripper) http.RoundTripper `env:"-"`
 }
 
 // ResolvedClientOptions transporte le provider identifié et ses options spécifiques
