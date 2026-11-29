@@ -62,3 +62,40 @@ func TestHTTPClient_AddsTheHeadersAndTheSessionID(t *testing.T) {
 		t.Errorf("a request without a session ID must carry no session header, got %v", got[1])
 	}
 }
+
+// TestHTTPClient_GoesThroughTheTransport asserts that the configured
+// transport sees every request, the configured headers already set.
+func TestHTTPClient_GoesThroughTheTransport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer server.Close()
+
+	var seen []string
+	wrap := func(next http.RoundTripper) http.RoundTripper {
+		return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			seen = append(seen, req.Header.Get("X-Team"))
+			return next.RoundTrip(req)
+		})
+	}
+
+	for name, opts := range map[string]provider.CommonOptions{
+		"alone":        {Transport: wrap},
+		"with headers": {Transport: wrap, Headers: map[string]string{"X-Team": "core"}},
+	} {
+		seen = nil
+		client := opts.HTTPClient(nil)
+		if client == nil {
+			t.Fatalf("%s: a transport alone must give a client", name)
+		}
+		req, _ := http.NewRequest(http.MethodGet, server.URL, nil)
+		if _, err := client.Do(req); err != nil {
+			t.Fatal(err)
+		}
+		if len(seen) != 1 || seen[0] != opts.Headers["X-Team"] {
+			t.Errorf("%s: the transport saw %v", name, seen)
+		}
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

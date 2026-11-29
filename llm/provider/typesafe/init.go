@@ -14,7 +14,7 @@ func init() {
 		Name,
 		defaultOptions,
 		func(ctx context.Context, opts *Options) (llm.DecisionClient, error) {
-			return NewDecisionClientForBaseURL(opts.BaseURL, opts.APIKey, opts.Model), nil
+			return NewDecisionClientForBaseURL(opts.BaseURL, opts.APIKey, opts.Model, WithHTTPClient(opts.HTTPClient(nil))), nil
 		},
 	)
 }

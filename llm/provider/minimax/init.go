@@ -14,7 +14,7 @@ func init() {
 		Name,
 		defaultOptions,
 		func(ctx context.Context, opts *Options) (llm.ImageGenerationClient, error) {
-			return NewImageGenerationClient(nil, opts.BaseURL, opts.APIKey, opts.Model), nil
+			return NewImageGenerationClient(opts.HTTPClient(nil), opts.BaseURL, opts.APIKey, opts.Model), nil
 		},
 	)
 }
