@@ -31,7 +31,10 @@ type CommonOptions struct {
 	// Transport wraps the transport of every request the provider sends,
 	// to instrument it (an OpenTelemetry otelhttp transport, for instance).
 	// It receives the transport the provider would use, and returns the one
-	// to use instead. Nil keeps it. Not read from the environment.
+	// to use instead; a nil result keeps the one it received. Not read from
+	// the environment, a function cannot be: it applies to the providers of
+	// this process only, not to one served by a plugin, which instruments
+	// its own calls.
 	Transport func(http.RoundTripper) http.RoundTripper `env:"-"`
 }
 

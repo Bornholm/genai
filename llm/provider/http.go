@@ -31,7 +31,9 @@ func (o CommonOptions) HTTPClient(base *http.Client) *http.Client {
 		next = http.DefaultTransport
 	}
 	if o.Transport != nil {
-		next = o.Transport(next)
+		if wrapped := o.Transport(next); wrapped != nil {
+			next = wrapped
+		}
 	}
 	if len(o.Headers) > 0 || o.SessionHeader != "" {
 		next = &headerTransport{

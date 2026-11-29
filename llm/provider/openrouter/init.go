@@ -2,6 +2,7 @@ package openrouter
 
 import (
 	"context"
+	"strings"
 
 	"github.com/bornholm/genai/llm"
 	"github.com/bornholm/genai/llm/provider"
@@ -60,10 +61,14 @@ func init() {
 	)
 }
 
-// newSDKClient returns the OpenRouter SDK client, its requests going through
-// the configured headers and transport when there are any.
+// newSDKClient returns the OpenRouter SDK client, at the configured base URL
+// when there is one, its requests going through the configured headers and
+// transport when there are any.
 func newSDKClient(opts *Options) *openrouter.Client {
 	config := openrouter.DefaultConfig(opts.APIKey)
+	if baseURL := strings.TrimSuffix(opts.BaseURL, "/"); baseURL != "" {
+		config.BaseURL = baseURL
+	}
 	if client := opts.HTTPClient(nil); client != nil {
 		config.HTTPClient = client
 	}
