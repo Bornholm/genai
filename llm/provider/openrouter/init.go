@@ -61,9 +61,11 @@ func init() {
 	)
 }
 
-// newSDKClient returns the OpenRouter SDK client, at the configured base URL
-// when there is one, its requests going through the configured headers and
-// transport when there are any.
+// newSDKClient returns the OpenRouter SDK client of chat completion,
+// embeddings and transcription, at the configured base URL when there is one
+// (the SDK's own URL otherwise, which these three capabilities used whatever
+// the configuration before), its requests going through the configured
+// headers and transport when there are any.
 func newSDKClient(opts *Options) *openrouter.Client {
 	config := openrouter.DefaultConfig(opts.APIKey)
 	if baseURL := strings.TrimSuffix(opts.BaseURL, "/"); baseURL != "" {
