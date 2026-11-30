@@ -413,3 +413,48 @@ func (c *EmbeddingsClient) Embeddings(ctx context.Context, inputs []string, func
 	}
 	return decoded, nil
 }
+
+// TranscriptionClient talks to a configured transcription client inside a
+// plugin process. The call is unary: audio over protocol.MaxMessageSize
+// fails with codec.ErrMessageTooLarge.
+type TranscriptionClient struct {
+	session *session
+}
+
+var _ llm.TranscriptionClient = &TranscriptionClient{}
+
+// NewTranscriptionClient starts (or reuses) the plugin at path and
+// configures a transcription client with the given options.
+func NewTranscriptionClient(ctx context.Context, path string, options map[string]string) (*TranscriptionClient, error) {
+	s, err := newSession(ctx, path, pluginv1.Capability_CAPABILITY_TRANSCRIPTION, options)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return &TranscriptionClient{session: s}, nil
+}
+
+// Process returns the plugin process currently serving the client.
+func (c *TranscriptionClient) Process() *Process { return c.session.process() }
+
+// Close releases the client on the plugin side.
+func (c *TranscriptionClient) Close() error {
+	return c.session.close(context.Background())
+}
+
+// Transcription implements llm.TranscriptionClient.
+func (c *TranscriptionClient) Transcription(ctx context.Context, audio []byte, funcs ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {
+	opts := llm.NewTranscriptionOptions(funcs...)
+	var decoded llm.TranscriptionResponse
+	err := c.session.call(ctx, func(proc *Process, clientID string) error {
+		res, err := proc.clients.Transcription.Transcription(ctx, codec.TranscriptionRequestToProto(clientID, audio, opts))
+		if err != nil {
+			return codec.ErrorFromStatus(err)
+		}
+		decoded = codec.TranscriptionResponseFromProto(res)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return decoded, nil
+}
