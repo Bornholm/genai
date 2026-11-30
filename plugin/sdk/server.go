@@ -29,6 +29,7 @@ type server struct {
 	nextID     int
 	chat       map[string]llm.ChatCompletionClient
 	embeddings map[string]llm.EmbeddingsClient
+	transcribe map[string]llm.TranscriptionClient
 }
 
 func newServer(cfg Config) *server {
@@ -36,6 +37,7 @@ func newServer(cfg Config) *server {
 		cfg:        cfg,
 		chat:       map[string]llm.ChatCompletionClient{},
 		embeddings: map[string]llm.EmbeddingsClient{},
+		transcribe: map[string]llm.TranscriptionClient{},
 	}
 }
 
@@ -47,6 +49,9 @@ func (s *server) Describe(ctx context.Context, req *pluginv1.DescribeRequest) (*
 	}
 	if s.cfg.Embeddings != nil {
 		res.Capabilities = append(res.Capabilities, pluginv1.Capability_CAPABILITY_EMBEDDINGS)
+	}
+	if s.cfg.Transcription != nil {
+		res.Capabilities = append(res.Capabilities, pluginv1.Capability_CAPABILITY_TRANSCRIPTION)
 	}
 	return res, nil
 }
@@ -94,6 +99,23 @@ func (s *server) Configure(ctx context.Context, req *pluginv1.ConfigureRequest) 
 		s.mu.Lock()
 		id := s.allocateID()
 		s.embeddings[id] = client
+		s.mu.Unlock()
+		return s.configured(ctx, id)
+
+	case pluginv1.Capability_CAPABILITY_TRANSCRIPTION:
+		if s.cfg.Transcription == nil {
+			return nil, status.Error(codes.Unimplemented, "plugin does not offer transcription")
+		}
+		client, err := s.cfg.Transcription(factoryCtx, opts)
+		if err != nil {
+			return nil, codec.ErrorToStatus(err)
+		}
+		if err := abandoned(ctx, client); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		id := s.allocateID()
+		s.transcribe[id] = client
 		s.mu.Unlock()
 		return s.configured(ctx, id)
 
@@ -153,6 +175,9 @@ func (s *server) Release(ctx context.Context, req *pluginv1.ReleaseRequest) (*pl
 	} else if c, ok := s.embeddings[id]; ok {
 		client = c
 		delete(s.embeddings, id)
+	} else if c, ok := s.transcribe[id]; ok {
+		client = c
+		delete(s.transcribe, id)
 	}
 	s.mu.Unlock()
 
@@ -179,6 +204,13 @@ func (s *server) embeddingsServer() pluginv1.EmbeddingsServer {
 		return nil
 	}
 	return &embeddingsServer{s: s}
+}
+
+func (s *server) transcriptionServer() pluginv1.TranscriptionServer {
+	if s.cfg.Transcription == nil {
+		return nil
+	}
+	return &transcriptionServer{s: s}
 }
 
 func (s *server) chatClient(id string) (llm.ChatCompletionClient, error) {
@@ -331,4 +363,35 @@ func (e *embeddingsServer) Embeddings(ctx context.Context, req *pluginv1.Embeddi
 		return nil, codec.ErrorToStatus(err)
 	}
 	return codec.EmbeddingsResponseToProto(res), nil
+}
+
+func (s *server) transcriptionClient(id string) (llm.TranscriptionClient, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	client, ok := s.transcribe[id]
+	if !ok {
+		return nil, status.Errorf(codes.NotFound, "unknown transcription client %q", id)
+	}
+	return client, nil
+}
+
+type transcriptionServer struct {
+	pluginv1.UnimplementedTranscriptionServer
+	s *server
+}
+
+// Transcription implements pluginv1.TranscriptionServer.
+func (t *transcriptionServer) Transcription(ctx context.Context, req *pluginv1.TranscriptionRequest) (*pluginv1.TranscriptionResponse, error) {
+	client, err := t.s.transcriptionClient(req.GetClientId())
+	if err != nil {
+		return nil, err
+	}
+	res, err := client.Transcription(ctx, req.GetAudio(), codec.TranscriptionOptionsFromProto(req)...)
+	if err != nil {
+		return nil, codec.ErrorToStatus(err)
+	}
+	if res == nil {
+		return nil, status.Error(codes.Internal, "provider returned no transcription response")
+	}
+	return codec.TranscriptionResponseToProto(res), nil
 }
