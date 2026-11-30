@@ -134,6 +134,10 @@ var audioFormats = map[string]string{
 }
 
 // audioFormat returns the input_audio format of an audio MIME type.
+//
+// It ignores case and drops a MIME parameter (";codecs=..."). The llm
+// constructors reject parameters and dotted subtypes such as vnd.wave, so
+// those cases only matter for an llm.Attachment implemented elsewhere.
 func audioFormat(mimeType string) (string, error) {
 	subtype := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(mimeType)), "audio/")
 	if i := strings.IndexByte(subtype, ';'); i >= 0 {

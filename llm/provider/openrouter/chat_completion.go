@@ -286,7 +286,12 @@ func buildMessages(ctx context.Context, msgs []llm.Message, model string) ([]ope
 			for i, attachment := range m.Attachments() {
 				attachmentParts, err := toolResultParts(validator, attachment)
 				if err != nil {
-					slog.WarnContext(ctx, "openrouter: leaving out a tool result attachment the provider cannot carry",
+					level := slog.LevelWarn
+					if attachment.Type() == llm.AttachmentTypeAudio {
+						// Expected, and logged again on every turn the message stays in the history.
+						level = slog.LevelDebug
+					}
+					slog.Log(ctx, level, "openrouter: leaving out a tool result attachment",
 						slog.String("tool_call_id", toolMessage.ID()), slog.Int("index", i),
 						slog.String("type", string(attachment.Type())), slog.String("mime_type", attachment.MimeType()),
 						slog.String("error", err.Error()))
