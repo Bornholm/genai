@@ -6,6 +6,7 @@
 //	HANG=true              streams block until the host cancels
 //	NO_STREAM=true         the client does not implement streaming
 //	PANIC=true             every chat completion call panics
+//	NO_USAGE=true          image responses carry no usage
 package main
 
 import (
@@ -24,6 +25,7 @@ type options struct {
 	Hang     bool   `env:"HANG"`
 	NoStream bool   `env:"NO_STREAM"`
 	Panic    bool   `env:"PANIC"`
+	NoUsage  bool   `env:"NO_USAGE"`
 }
 
 func (o *options) Validate() error {
@@ -53,6 +55,13 @@ func main() {
 				return nil, err
 			}
 			return &embeddingsClient{opts: o}, nil
+		},
+		ImageGeneration: func(ctx context.Context, opts sdk.Options) (llm.ImageGenerationClient, error) {
+			var o options
+			if err := opts.Decode(&o); err != nil {
+				return nil, err
+			}
+			return &imageClient{opts: o}, nil
 		},
 	})
 }
@@ -189,4 +198,36 @@ func (c *embeddingsClient) Embeddings(ctx context.Context, inputs []string, func
 		res.embeddings = append(res.embeddings, vector)
 	}
 	return res, nil
+}
+
+// pngSignature starts every image the test plugin returns, so that the host
+// side can check the bytes arrive untouched.
+const pngSignature = "\x89PNG\r\n\x1a\n"
+
+type imageClient struct {
+	opts options
+}
+
+// ImageGeneration returns Count images (one by default) whose bytes are the
+// PNG signature followed by the prompt and the index, and whose revised
+// prompt echoes the options, so that the host can check what arrived.
+func (c *imageClient) ImageGeneration(ctx context.Context, prompt string, funcs ...llm.ImageGenerationOptionFunc) (llm.ImageGenerationResponse, error) {
+	if c.opts.FailWith == "rate_limit" {
+		return nil, llm.RateLimitError(429, "slow down")
+	}
+	opts := llm.NewImageGenerationOptions(funcs...)
+	count := opts.Count
+	if count == 0 {
+		count = 1
+	}
+	images := make([]llm.GeneratedImage, 0, count)
+	for i := 0; i < count; i++ {
+		data := []byte(fmt.Sprintf("%s%s#%d", pngSignature, prompt, i))
+		revised := fmt.Sprintf("revised(%s): %s|%s|%s|%s", c.opts.Model, prompt, opts.Size, opts.AspectRatio, opts.Quality)
+		images = append(images, llm.NewGeneratedImage(data, "image/png", revised))
+	}
+	if c.opts.NoUsage {
+		return llm.NewImageGenerationResponse(images, nil), nil
+	}
+	return llm.NewImageGenerationResponse(images, llm.NewImageGenerationUsageWithCost(4, 0, 4, 0.04*float64(count), "USD")), nil
 }

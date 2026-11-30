@@ -21,9 +21,11 @@ const PluginName = "provider"
 const ProtocolVersion = 1
 
 // ProtoChecksum is the SHA-256 of provider.proto at the time ProtocolVersion
-// was last reviewed. A test compares it to the file: editing the proto means
+// was last reviewed. Adding the ImageGeneration service and its capability
+// was additive and kept version 1: an older plugin does not list the
+// capability, and an older host never asks for it. A test compares it to the file: editing the proto means
 // updating this constant, and deciding whether the change is compatible.
-const ProtoChecksum = "a96f9c1769ab719ec2744ede7ab1798bfcf8a06f96ddd93177152f20e536ac8c"
+const ProtoChecksum = "32cdddc4a9df324a6621a5ad67d56180c2b683ab9e6d7faba1894fc290be631d"
 
 // MaxMessageSize bounds a single gRPC message in both directions. Attachments
 // travel base64 encoded inside messages, so the default 4 MiB is too small.
@@ -44,16 +46,18 @@ const BinaryPrefix = "genai-provider-"
 // Servers groups the gRPC services a plugin implements. Provider is required;
 // the others are registered when non-nil.
 type Servers struct {
-	Provider       pluginv1.ProviderServer
-	ChatCompletion pluginv1.ChatCompletionServer
-	Embeddings     pluginv1.EmbeddingsServer
+	Provider        pluginv1.ProviderServer
+	ChatCompletion  pluginv1.ChatCompletionServer
+	Embeddings      pluginv1.EmbeddingsServer
+	ImageGeneration pluginv1.ImageGenerationServer
 }
 
 // Clients groups the gRPC clients the host obtains from a connection.
 type Clients struct {
-	Provider       pluginv1.ProviderClient
-	ChatCompletion pluginv1.ChatCompletionClient
-	Embeddings     pluginv1.EmbeddingsClient
+	Provider        pluginv1.ProviderClient
+	ChatCompletion  pluginv1.ChatCompletionClient
+	Embeddings      pluginv1.EmbeddingsClient
+	ImageGeneration pluginv1.ImageGenerationClient
 }
 
 // Plugin is the go-plugin descriptor. The plugin side sets Servers; the host
@@ -79,14 +83,18 @@ func (p *Plugin) GRPCServer(broker *plugin.GRPCBroker, s *grpc.Server) error {
 	if p.Servers.Embeddings != nil {
 		pluginv1.RegisterEmbeddingsServer(s, p.Servers.Embeddings)
 	}
+	if p.Servers.ImageGeneration != nil {
+		pluginv1.RegisterImageGenerationServer(s, p.Servers.ImageGeneration)
+	}
 	return nil
 }
 
 // GRPCClient implements plugin.GRPCPlugin.
 func (p *Plugin) GRPCClient(ctx context.Context, broker *plugin.GRPCBroker, c *grpc.ClientConn) (any, error) {
 	return &Clients{
-		Provider:       pluginv1.NewProviderClient(c),
-		ChatCompletion: pluginv1.NewChatCompletionClient(c),
-		Embeddings:     pluginv1.NewEmbeddingsClient(c),
+		Provider:        pluginv1.NewProviderClient(c),
+		ChatCompletion:  pluginv1.NewChatCompletionClient(c),
+		Embeddings:      pluginv1.NewEmbeddingsClient(c),
+		ImageGeneration: pluginv1.NewImageGenerationClient(c),
 	}, nil
 }

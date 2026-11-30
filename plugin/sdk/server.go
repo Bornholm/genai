@@ -29,6 +29,7 @@ type server struct {
 	nextID     int
 	chat       map[string]llm.ChatCompletionClient
 	embeddings map[string]llm.EmbeddingsClient
+	images     map[string]llm.ImageGenerationClient
 }
 
 func newServer(cfg Config) *server {
@@ -36,6 +37,7 @@ func newServer(cfg Config) *server {
 		cfg:        cfg,
 		chat:       map[string]llm.ChatCompletionClient{},
 		embeddings: map[string]llm.EmbeddingsClient{},
+		images:     map[string]llm.ImageGenerationClient{},
 	}
 }
 
@@ -47,6 +49,9 @@ func (s *server) Describe(ctx context.Context, req *pluginv1.DescribeRequest) (*
 	}
 	if s.cfg.Embeddings != nil {
 		res.Capabilities = append(res.Capabilities, pluginv1.Capability_CAPABILITY_EMBEDDINGS)
+	}
+	if s.cfg.ImageGeneration != nil {
+		res.Capabilities = append(res.Capabilities, pluginv1.Capability_CAPABILITY_IMAGE_GENERATION)
 	}
 	return res, nil
 }
@@ -94,6 +99,23 @@ func (s *server) Configure(ctx context.Context, req *pluginv1.ConfigureRequest) 
 		s.mu.Lock()
 		id := s.allocateID()
 		s.embeddings[id] = client
+		s.mu.Unlock()
+		return s.configured(ctx, id)
+
+	case pluginv1.Capability_CAPABILITY_IMAGE_GENERATION:
+		if s.cfg.ImageGeneration == nil {
+			return nil, status.Error(codes.Unimplemented, "plugin does not offer image generation")
+		}
+		client, err := s.cfg.ImageGeneration(factoryCtx, opts)
+		if err != nil {
+			return nil, codec.ErrorToStatus(err)
+		}
+		if err := abandoned(ctx, client); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		id := s.allocateID()
+		s.images[id] = client
 		s.mu.Unlock()
 		return s.configured(ctx, id)
 
@@ -153,6 +175,9 @@ func (s *server) Release(ctx context.Context, req *pluginv1.ReleaseRequest) (*pl
 	} else if c, ok := s.embeddings[id]; ok {
 		client = c
 		delete(s.embeddings, id)
+	} else if c, ok := s.images[id]; ok {
+		client = c
+		delete(s.images, id)
 	}
 	s.mu.Unlock()
 
@@ -179,6 +204,13 @@ func (s *server) embeddingsServer() pluginv1.EmbeddingsServer {
 		return nil
 	}
 	return &embeddingsServer{s: s}
+}
+
+func (s *server) imageGenerationServer() pluginv1.ImageGenerationServer {
+	if s.cfg.ImageGeneration == nil {
+		return nil
+	}
+	return &imageGenerationServer{s: s}
 }
 
 func (s *server) chatClient(id string) (llm.ChatCompletionClient, error) {
@@ -331,4 +363,35 @@ func (e *embeddingsServer) Embeddings(ctx context.Context, req *pluginv1.Embeddi
 		return nil, codec.ErrorToStatus(err)
 	}
 	return codec.EmbeddingsResponseToProto(res), nil
+}
+
+func (s *server) imageGenerationClient(id string) (llm.ImageGenerationClient, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	client, ok := s.images[id]
+	if !ok {
+		return nil, status.Errorf(codes.NotFound, "unknown image generation client %q", id)
+	}
+	return client, nil
+}
+
+type imageGenerationServer struct {
+	pluginv1.UnimplementedImageGenerationServer
+	s *server
+}
+
+// ImageGeneration implements pluginv1.ImageGenerationServer.
+func (i *imageGenerationServer) ImageGeneration(ctx context.Context, req *pluginv1.ImageGenerationRequest) (*pluginv1.ImageGenerationResponse, error) {
+	client, err := i.s.imageGenerationClient(req.GetClientId())
+	if err != nil {
+		return nil, err
+	}
+	res, err := client.ImageGeneration(ctx, req.GetPrompt(), codec.ImageGenerationOptionsFromProto(req)...)
+	if err != nil {
+		return nil, codec.ErrorToStatus(err)
+	}
+	if res == nil {
+		return nil, status.Error(codes.Internal, "provider returned no image generation response")
+	}
+	return codec.ImageGenerationResponseToProto(res), nil
 }

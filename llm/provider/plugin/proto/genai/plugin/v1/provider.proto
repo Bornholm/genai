@@ -35,10 +35,21 @@ service Embeddings {
   rpc Embeddings(EmbeddingsRequest) returns (EmbeddingsResponse);
 }
 
+// ImageGeneration mirrors llm.ImageGenerationClient. The call is unary: the
+// whole response, every image included, must fit in
+// protocol.MaxMessageSize, past which the host gets
+// codec.ErrMessageTooLarge.
+service ImageGeneration {
+  rpc ImageGeneration(ImageGenerationRequest) returns (ImageGenerationResponse);
+}
+
+// Capability values follow the order of provider.Capability. 3 is kept for
+// transcription and 5 for decisions, which are not served yet.
 enum Capability {
   CAPABILITY_UNSPECIFIED = 0;
   CAPABILITY_CHAT_COMPLETION = 1;
   CAPABILITY_EMBEDDINGS = 2;
+  CAPABILITY_IMAGE_GENERATION = 4;
 }
 
 message DescribeRequest {}
@@ -254,6 +265,40 @@ message EmbeddingsUsage {
 message EmbeddingsResponse {
   repeated Embedding embeddings = 1;
   EmbeddingsUsage usage = 2;
+}
+
+// ImageGenerationRequest carries llm.ImageGenerationOptions, whose zero
+// values already mean "provider default".
+message ImageGenerationRequest {
+  string client_id = 1;
+  string prompt = 2;
+  int64 count = 3;
+  string size = 4;
+  string aspect_ratio = 5;
+  string quality = 6;
+}
+
+// GeneratedImage carries the raw image bytes: the plugin normalises base64
+// and URLs before answering, as an in-process provider does.
+message GeneratedImage {
+  bytes data = 1;
+  string media_type = 2;
+  string revised_prompt = 3;
+}
+
+message ImageGenerationUsage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 total_tokens = 3;
+  // Images are billed per output: the cost the provider reported, if any.
+  optional double cost = 4;
+  string cost_currency = 5;
+}
+
+message ImageGenerationResponse {
+  repeated GeneratedImage images = 1;
+  // Absent when the provider reports no usage.
+  ImageGenerationUsage usage = 2;
 }
 
 // Error carries the parts of an llm error that the host needs to rebuild a
