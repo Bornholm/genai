@@ -286,7 +286,12 @@ func buildMessages(ctx context.Context, msgs []llm.Message, model string) ([]ope
 			for i, attachment := range m.Attachments() {
 				attachmentParts, err := toolResultParts(validator, attachment)
 				if err != nil {
-					slog.WarnContext(ctx, "openrouter: leaving out a tool result attachment the provider cannot carry",
+					level := slog.LevelWarn
+					if attachment.Type() == llm.AttachmentTypeAudio {
+						// Expected, and logged again on every turn the message stays in the history.
+						level = slog.LevelDebug
+					}
+					slog.Log(ctx, level, "openrouter: leaving out a tool result attachment",
 						slog.String("tool_call_id", toolMessage.ID()), slog.Int("index", i),
 						slog.String("type", string(attachment.Type())), slog.String("mime_type", attachment.MimeType()),
 						slog.String("error", err.Error()))
@@ -399,7 +404,15 @@ func buildMessages(ctx context.Context, msgs []llm.Message, model string) ([]ope
 
 // toolResultParts validates and converts one attachment of a tool result,
 // leaving out the empty text part an empty document gives.
+//
+// Audio is left out of tool results: the caller did not choose to send it,
+// and a model that does not read audio would fail the whole request instead
+// of reading the note that replaces it. A caller who wants a model to listen
+// attaches the audio to a message.
 func toolResultParts(validator *OpenRouterAttachmentValidator, attachment llm.Attachment) ([]openrouter.ChatMessagePart, error) {
+	if attachment.Type() == llm.AttachmentTypeAudio {
+		return nil, llm.NewAttachmentError("provider", "type", "audio from a tool result is not sent to the model")
+	}
 	if err := validator.ValidateAttachment(attachment); err != nil {
 		return nil, errors.WithStack(err)
 	}
