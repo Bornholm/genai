@@ -23,7 +23,7 @@ func (v *OpenRouterAttachmentValidator) ValidateAttachment(attachment llm.Attach
 	case llm.AttachmentTypeImage:
 		return v.validateImageAttachment(attachment)
 	case llm.AttachmentTypeAudio:
-		return llm.NewAttachmentError("provider", "type", "audio attachments support depends on the underlying model via OpenRouter")
+		return v.validateAudioAttachment(attachment)
 	case llm.AttachmentTypeVideo:
 		return llm.NewAttachmentError("provider", "type", "video attachments support depends on the underlying model via OpenRouter")
 	case llm.AttachmentTypeDocument:
@@ -76,6 +76,56 @@ func (v *OpenRouterAttachmentValidator) validateImageAttachment(attachment llm.A
 	}
 
 	return nil
+}
+
+// validateAudioAttachment checks that an audio attachment can be sent as an
+// input_audio part. Whether the model reads audio is not known here: OpenRouter
+// answers with an error when it does not.
+func (v *OpenRouterAttachmentValidator) validateAudioAttachment(attachment llm.Attachment) error {
+	if _, err := audioFormat(attachment.MimeType()); err != nil {
+		return llm.NewAttachmentErrorWithCause("provider", "mime_type", err.Error(), err)
+	}
+	if attachment.Source() != llm.AttachmentSourceBase64 {
+		return llm.NewAttachmentError("provider", "source", "URL-based audio is not supported; please download and embed the content as base64")
+	}
+	return nil
+}
+
+// audioFormats maps the audio MIME subtypes to the format of an input_audio
+// part, including the registered and legacy spellings of mp3, wav and m4a.
+var audioFormats = map[string]string{
+	"mp3":      "mp3",
+	"mpeg":     "mp3",
+	"mpeg3":    "mp3",
+	"x-mpeg":   "mp3",
+	"wav":      "wav",
+	"x-wav":    "wav",
+	"wave":     "wav",
+	"vnd.wave": "wav",
+	"aiff":     "aiff",
+	"x-aiff":   "aiff",
+	"aac":      "aac",
+	"ogg":      "ogg",
+	"flac":     "flac",
+	"x-flac":   "flac",
+	"m4a":      "m4a",
+	"x-m4a":    "m4a",
+	"mp4":      "m4a",
+	"pcm16":    "pcm16",
+	"pcm24":    "pcm24",
+}
+
+// audioFormat returns the input_audio format of an audio MIME type.
+func audioFormat(mimeType string) (string, error) {
+	subtype := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(mimeType)), "audio/")
+	if i := strings.IndexByte(subtype, ';'); i >= 0 {
+		subtype = strings.TrimSpace(subtype[:i])
+	}
+	format, ok := audioFormats[subtype]
+	if !ok {
+		return "", errors.Errorf("unsupported audio format: %s (supported: mp3, wav, aiff, aac, ogg, flac, m4a, pcm16, pcm24)", mimeType)
+	}
+	return format, nil
 }
 
 // validateDocumentAttachment validates document-specific constraints for OpenRouter
@@ -265,18 +315,9 @@ func convertAudioAttachment(attachment llm.Attachment, textContent string) (open
 		})
 	}
 
-	// Extract format from MIME type (e.g., "audio/wav" -> "wav")
-	mimeType := strings.ToLower(attachment.MimeType())
-	format := strings.TrimPrefix(mimeType, "audio/")
-
-	// Validate format
-	validFormats := map[string]bool{
-		"mp3": true, "wav": true, "aiff": true, "aac": true,
-		"ogg": true, "flac": true, "m4a": true, "pcm16": true,
-		"pcm24": true,
-	}
-	if !validFormats[format] {
-		return openrouter.Content{}, errors.Errorf("unsupported audio format: %s (supported: mp3, wav, aiff, aac, ogg, flac, m4a, pcm16, pcm24)", format)
+	format, err := audioFormat(attachment.MimeType())
+	if err != nil {
+		return openrouter.Content{}, errors.WithStack(err)
 	}
 
 	// Get audio data

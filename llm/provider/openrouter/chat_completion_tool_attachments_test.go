@@ -113,11 +113,50 @@ func TestBuildMessages_ToolAttachmentsAllLeftOut(t *testing.T) {
 }
 
 func TestBuildMessages_UserAttachmentTheProviderCannotCarry(t *testing.T) {
-	_, err := buildMessages(t.Context(), []llm.Message{
-		llm.NewMultimodalMessage(llm.RoleUser, "Listen", audioAttachment(t)),
+	video, err := llm.NewBase64Attachment(llm.AttachmentTypeVideo, "video/mp4", pngBase64)
+	if err != nil {
+		t.Fatalf("could not build attachment: %v", err)
+	}
+
+	_, err = buildMessages(t.Context(), []llm.Message{
+		llm.NewMultimodalMessage(llm.RoleUser, "Watch", video),
 	}, "anthropic/claude-sonnet-4.5")
 	if err == nil {
-		t.Fatal("expected an error for an audio attachment the caller chose to send")
+		t.Fatal("expected an error for a video attachment the caller chose to send")
+	}
+}
+
+func TestBuildMessages_UserAudioAttachment(t *testing.T) {
+	for mimeType, format := range map[string]string{"audio/mp3": "mp3", "audio/mpeg": "mp3", "audio/x-wav": "wav"} {
+		t.Run(mimeType, func(t *testing.T) {
+			audio, err := llm.NewBase64Attachment(llm.AttachmentTypeAudio, mimeType, "data:audio/mpeg;base64,"+pngBase64)
+			if err != nil {
+				t.Fatalf("could not build attachment: %v", err)
+			}
+
+			messages := wireMessages(t, llm.NewMultimodalMessage(llm.RoleUser, "Listen", audio))
+
+			assertParts(t, messages[0], [][2]any{{"text", "Listen"}, {"input_audio", nil}})
+			part := messages[0]["content"].([]any)[1].(map[string]any)
+			input, _ := part["input_audio"].(map[string]any)
+			if input["format"] != format || input["data"] != pngBase64 {
+				t.Errorf("input_audio = %#v, want the bare base64 data in %s format", input, format)
+			}
+		})
+	}
+}
+
+func TestBuildMessages_UserAudioAttachmentUnsupportedFormat(t *testing.T) {
+	audio, err := llm.NewBase64Attachment(llm.AttachmentTypeAudio, "audio/midi", pngBase64)
+	if err != nil {
+		t.Fatalf("could not build attachment: %v", err)
+	}
+
+	_, err = buildMessages(t.Context(), []llm.Message{
+		llm.NewMultimodalMessage(llm.RoleUser, "Listen", audio),
+	}, "google/gemini-3.8-flash")
+	if err == nil {
+		t.Fatal("expected an error for an audio format input_audio does not carry")
 	}
 }
 
