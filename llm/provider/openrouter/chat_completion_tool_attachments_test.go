@@ -2,6 +2,7 @@ package openrouter
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/bornholm/genai/llm"
@@ -127,7 +128,18 @@ func TestBuildMessages_UserAttachmentTheProviderCannotCarry(t *testing.T) {
 }
 
 func TestBuildMessages_UserAudioAttachment(t *testing.T) {
-	for mimeType, format := range map[string]string{"audio/mp3": "mp3", "audio/mpeg": "mp3", "audio/x-wav": "wav"} {
+	for mimeType, format := range map[string]string{
+		"audio/mp3":   "mp3",
+		"audio/mpeg":  "mp3",
+		"audio/MPEG":  "mp3",
+		"audio/x-wav": "wav",
+		"audio/wave":  "wav",
+		"audio/flac":  "flac",
+		"audio/x-m4a": "m4a",
+		"audio/mp4":   "m4a",
+		"audio/webm":  "webm",
+		"audio/opus":  "opus",
+	} {
 		t.Run(mimeType, func(t *testing.T) {
 			audio, err := llm.NewBase64Attachment(llm.AttachmentTypeAudio, mimeType, "data:audio/mpeg;base64,"+pngBase64)
 			if err != nil {
@@ -354,5 +366,33 @@ func TestBuildMessages_EmptyToolResult(t *testing.T) {
 
 	if messages[2]["content"] != "[the tool returned no content]" {
 		t.Errorf("tool content = %#v, want a placeholder text", messages[2]["content"])
+	}
+}
+
+func TestBuildMessages_UserAudioAttachmentURL(t *testing.T) {
+	audio, err := llm.NewURLAttachment(llm.AttachmentTypeAudio, "audio/mpeg", "https://example.com/speech.mp3")
+	if err != nil {
+		t.Fatalf("could not build attachment: %v", err)
+	}
+
+	_, err = buildMessages(t.Context(), []llm.Message{
+		llm.NewMultimodalMessage(llm.RoleUser, "Listen", audio),
+	}, "google/gemini-3.8-flash")
+	if err == nil || !strings.Contains(err.Error(), "base64") {
+		t.Fatalf("err = %v, want the advice to embed the audio as base64", err)
+	}
+}
+
+func TestBuildMessages_UserAudioAttachmentTooLarge(t *testing.T) {
+	audio, err := llm.NewBase64Attachment(llm.AttachmentTypeAudio, "audio/wav", strings.Repeat("A", (maxAudioBase64Size/4+1)*4))
+	if err != nil {
+		t.Fatalf("could not build attachment: %v", err)
+	}
+
+	_, err = buildMessages(t.Context(), []llm.Message{
+		llm.NewMultimodalMessage(llm.RoleUser, "Listen", audio),
+	}, "google/gemini-3.8-flash")
+	if err == nil {
+		t.Fatal("expected an error for an audio payload over the size limit")
 	}
 }

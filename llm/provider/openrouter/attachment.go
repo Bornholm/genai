@@ -82,14 +82,30 @@ func (v *OpenRouterAttachmentValidator) validateImageAttachment(attachment llm.A
 // input_audio part. Whether the model reads audio is not known here: OpenRouter
 // answers with an error when it does not.
 func (v *OpenRouterAttachmentValidator) validateAudioAttachment(attachment llm.Attachment) error {
-	if _, err := audioFormat(attachment.MimeType()); err != nil {
-		return llm.NewAttachmentErrorWithCause("provider", "mime_type", err.Error(), err)
-	}
 	if attachment.Source() != llm.AttachmentSourceBase64 {
 		return llm.NewAttachmentError("provider", "source", "URL-based audio is not supported; please download and embed the content as base64")
 	}
+	if _, err := audioFormat(attachment.MimeType()); err != nil {
+		return llm.NewAttachmentErrorWithCause("provider", "mime_type", err.Error(), err)
+	}
+
+	data := attachment.Data()
+	if strings.HasPrefix(data, "data:") {
+		if _, payload, ok := strings.Cut(data, ","); ok {
+			data = payload
+		}
+	}
+	if len(data) > maxAudioBase64Size {
+		return llm.NewAttachmentError("provider", "size", fmt.Sprintf("audio size may exceed limits for some models (estimated size: %d bytes, limit: %d bytes)", len(data)*3/4, maxAudioBase64Size*3/4))
+	}
+
 	return nil
 }
+
+// maxAudioBase64Size bounds the base64 payload of an input_audio part
+// (about 20MB of audio), so an oversized recording fails here rather than
+// upstream.
+const maxAudioBase64Size = 20 * 1024 * 1024 * 4 / 3
 
 // audioFormats maps the audio MIME subtypes to the format of an input_audio
 // part, including the registered and legacy spellings of mp3, wav and m4a.
@@ -113,6 +129,8 @@ var audioFormats = map[string]string{
 	"mp4":      "m4a",
 	"pcm16":    "pcm16",
 	"pcm24":    "pcm24",
+	"webm":     "webm",
+	"opus":     "opus",
 }
 
 // audioFormat returns the input_audio format of an audio MIME type.
@@ -123,7 +141,7 @@ func audioFormat(mimeType string) (string, error) {
 	}
 	format, ok := audioFormats[subtype]
 	if !ok {
-		return "", errors.Errorf("unsupported audio format: %s (supported: mp3, wav, aiff, aac, ogg, flac, m4a, pcm16, pcm24)", mimeType)
+		return "", errors.Errorf("unsupported audio format: %s (supported: mp3, wav, aiff, aac, ogg, flac, m4a, pcm16, pcm24, webm, opus)", mimeType)
 	}
 	return format, nil
 }
