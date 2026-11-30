@@ -475,3 +475,41 @@ func TestRateLimitKeepsItsSentinelOnAnyStatus(t *testing.T) {
 		t.Errorf("the http error did not survive: %v", decoded)
 	}
 }
+
+func TestImageGenerationRoundTrip(t *testing.T) {
+	opts := llm.NewImageGenerationOptions(llm.WithImageCount(3), llm.WithImageSize("512x512"), llm.WithImageAspectRatio("1:1"), llm.WithImageQuality("hd"))
+	req := ImageGenerationRequestToProto("7", "a cat", opts)
+	decodedOpts := llm.NewImageGenerationOptions(ImageGenerationOptionsFromProto(req)...)
+	if req.GetClientId() != "7" || req.GetPrompt() != "a cat" || *decodedOpts != *opts {
+		t.Errorf("options changed on the way: %+v", decodedOpts)
+	}
+	if funcs := ImageGenerationOptionsFromProto(ImageGenerationRequestToProto("7", "a cat", llm.NewImageGenerationOptions())); len(funcs) != 0 {
+		t.Errorf("unset options should give no funcs, got %d", len(funcs))
+	}
+
+	data := []byte{0x89, 'P', 'N', 'G', 0x00, 0xff}
+	original := llm.NewImageGenerationResponse(
+		[]llm.GeneratedImage{llm.NewGeneratedImage(data, "image/png", "revised")},
+		llm.NewImageGenerationUsageWithCost(1, 2, 3, 0.04, "USD"),
+	)
+	decoded := ImageGenerationResponseFromProto(ImageGenerationResponseToProto(original))
+	image := decoded.Images()[0]
+	if string(image.Data()) != string(data) || image.MediaType() != "image/png" || image.RevisedPrompt() != "revised" {
+		t.Errorf("image changed on the way: %#v", image)
+	}
+	usage := decoded.Usage()
+	if usage.InputTokens() != 1 || usage.OutputTokens() != 2 || usage.TotalTokens() != 3 {
+		t.Errorf("usage changed on the way: %#v", usage)
+	}
+	if amount, currency, ok := usage.(llm.CostReportingUsage).Cost(); !ok || amount != 0.04 || currency != "USD" {
+		t.Errorf("cost lost")
+	}
+
+	withoutCost := ImageGenerationResponseFromProto(ImageGenerationResponseToProto(llm.NewImageGenerationResponse(nil, llm.NewImageGenerationUsage(1, 0, 1))))
+	if _, _, ok := withoutCost.Usage().(llm.CostReportingUsage).Cost(); ok {
+		t.Error("a usage without cost should not gain one")
+	}
+	if ImageGenerationResponseFromProto(ImageGenerationResponseToProto(llm.NewImageGenerationResponse(nil, nil))).Usage() != nil {
+		t.Error("a nil usage should stay nil")
+	}
+}
