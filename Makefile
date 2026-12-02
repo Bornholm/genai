@@ -5,8 +5,20 @@ SHELL := /bin/bash
 build:
 	CGO_ENABLED=0 go build -o bin/genai ./cmd/genai
 
-# The sdk module is published on its own: this is what a plugin author gets.
+# The sdk module is published on its own: check it stands without the
+# workspace, against the root module of this tree, since a change may touch
+# both. The replace goes into a copy of go.mod, never into the committed one.
 test-sdk-standalone:
+	tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT \
+		&& cp plugin/sdk/go.mod plugin/sdk/go.sum "$$tmp"/ \
+		&& cd plugin/sdk \
+		&& go mod edit -modfile="$$tmp/go.mod" -replace github.com/bornholm/genai=$(CURDIR) \
+		&& GOWORK=off go build -modfile="$$tmp/go.mod" ./... \
+		&& GOWORK=off go test -modfile="$$tmp/go.mod" ./...
+
+# What a plugin author gets: the root module as plugin/sdk/go.mod requires it,
+# from the module proxy. Run it before tagging plugin/sdk/v*.
+test-sdk-published:
 	cd plugin/sdk && GOWORK=off go build ./... && GOWORK=off go test ./...
 
 build-wasm:
