@@ -1,0 +1,23 @@
+name: sdk-release
+
+on:
+  push:
+    tags: ["plugin/sdk/v*"]
+
+jobs:
+  published:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: plugin/sdk/go.mod
+
+      # No replace: resolve the root module from the proxy at the version
+      # plugin/sdk/go.mod requires, as a plugin author does.
+      - name: Build the sdk module as published
+        run: make test-sdk-published

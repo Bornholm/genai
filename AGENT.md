@@ -102,7 +102,7 @@ Providers can also be external binaries served over hashicorp/go-plugin (gRPC). 
 - `plugin/testplugins/` — separate module holding the plugin binaries the tests build, so the SDK does not carry their dependencies
 - `plugins/yzma/` — separate module holding the yzma provider (llama.cpp bindings) and its plugin binary; `make build-plugins`
 
-The repository is a Go workspace (`go.work`) with four modules. In workspace mode `go test ./...` from the root covers the root module only, so the Makefile and the CI list the others explicitly: `go test ./... ./plugin/sdk/... ./plugins/yzma/...`. `make test-sdk-standalone` checks that `plugin/sdk` still builds outside the workspace, which is how a plugin author consumes it.
+The repository is a Go workspace (`go.work`) with four modules. In workspace mode `go test ./...` from the root covers the root module only, so the Makefile and the CI list the others explicitly: `go test ./... ./plugin/sdk/... ./plugins/yzma/...`. `make test-sdk-standalone` checks that `plugin/sdk` still builds outside the workspace, against the root module of the tree (a `replace` in a temporary copy of its `go.mod`, `.github/scripts/check-sdk-standalone.sh`), so a change touching both modules passes; it still fails when the sdk's committed `go.mod` lacks a direct requirement its code needs. `make test-sdk-published` checks it against the root version its `go.mod` requires, as a plugin author consumes it; the `sdk-release` workflow runs it on `plugin/sdk/v*` tags. To publish an sdk that needs new root code: tag the root, bump the `require` in `plugin/sdk/go.mod`, then tag `plugin/sdk/vX`.
 
 ### Adding a New Provider
 

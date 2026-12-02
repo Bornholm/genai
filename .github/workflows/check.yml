@@ -15,10 +15,10 @@ jobs:
       CGO_ENABLED: 0
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v5
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
@@ -26,9 +26,10 @@ jobs:
         run: go build -v ./... ./plugin/sdk/... ./plugin/testplugins/... ./plugins/yzma/...
 
       # The sdk module is published on its own: check it stands without the
-      # workspace, which is how a plugin author consumes it.
+      # workspace, against the root module of this tree (a change may touch
+      # both). The published form is checked when the sdk is tagged.
       - name: Build the sdk module standalone
-        run: cd plugin/sdk && GOWORK=off go build ./... && GOWORK=off go test ./...
+        run: make test-sdk-standalone
 
   test:
     strategy:
@@ -38,10 +39,10 @@ jobs:
       CGO_ENABLED: 0
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v5
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
