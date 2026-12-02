@@ -35,10 +35,20 @@ service Embeddings {
   rpc Embeddings(EmbeddingsRequest) returns (EmbeddingsResponse);
 }
 
+// Transcription mirrors llm.TranscriptionClient. The call is unary: the
+// whole audio must fit in protocol.MaxMessageSize, past which the host gets
+// codec.ErrMessageTooLarge.
+service Transcription {
+  rpc Transcription(TranscriptionRequest) returns (TranscriptionResponse);
+}
+
+// Capability values follow the order of provider.Capability. 4 is kept for
+// image generation and 5 for decisions, which are not served yet.
 enum Capability {
   CAPABILITY_UNSPECIFIED = 0;
   CAPABILITY_CHAT_COMPLETION = 1;
   CAPABILITY_EMBEDDINGS = 2;
+  CAPABILITY_TRANSCRIPTION = 3;
 }
 
 message DescribeRequest {}
@@ -254,6 +264,36 @@ message EmbeddingsUsage {
 message EmbeddingsResponse {
   repeated Embedding embeddings = 1;
   EmbeddingsUsage usage = 2;
+}
+
+// TranscriptionRequest carries the audio and llm.TranscriptionOptions. An
+// empty format is left to the plugin, which detects it as an in-process
+// provider does.
+message TranscriptionRequest {
+  string client_id = 1;
+  bytes audio = 2;
+  string format = 3;
+  string language = 4;
+  string prompt = 5;
+  // Unset means the provider default, which 0 is not.
+  optional double temperature = 6;
+}
+
+message TranscriptionUsage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 total_tokens = 3;
+  double audio_seconds = 4;
+  // The cost the provider reported, if any.
+  optional double cost = 5;
+  string cost_currency = 6;
+}
+
+message TranscriptionResponse {
+  string text = 1;
+  string language = 2;
+  // Absent when the provider reports no usage.
+  TranscriptionUsage usage = 3;
 }
 
 // Error carries the parts of an llm error that the host needs to rebuild a

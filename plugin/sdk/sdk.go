@@ -38,7 +38,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// A factory may return the same instance for both capabilities, so that a
+// A factory may return the same instance for several capabilities, so that a
 // provider loads its model once. The host then releases each capability
 // separately: such a shared client must tolerate Close being called once
 // per capability, and must not become unusable for the capability that is
@@ -55,6 +55,14 @@ type ChatCompletionFactory func(ctx context.Context, opts Options) (llm.ChatComp
 // EmbeddingsFactory builds an embeddings client from its options.
 type EmbeddingsFactory func(ctx context.Context, opts Options) (llm.EmbeddingsClient, error)
 
+// TranscriptionFactory builds a transcription client from its options. The
+// audio arrives with the format the caller gave, empty when it gave none:
+// the client detects it then, as in-process providers do with
+// llm.DetectAudioFormat. The whole audio travels in one message, bounded by
+// protocol.MaxMessageSize. A usage implementing llm.CostReportingUsage (see
+// llm.NewTranscriptionUsageWithCost) has its cost carried to the host.
+type TranscriptionFactory func(ctx context.Context, opts Options) (llm.TranscriptionClient, error)
+
 // Config describes a plugin.
 type Config struct {
 	// Name is the provider name, matching the binary suffix.
@@ -65,6 +73,8 @@ type Config struct {
 	ChatCompletion ChatCompletionFactory
 	// Embeddings is set when the plugin offers embeddings.
 	Embeddings EmbeddingsFactory
+	// Transcription is set when the plugin offers transcription.
+	Transcription TranscriptionFactory
 	// Logger receives the plugin's own logs; they are relayed to the host's
 	// stderr. Defaults to an info level logger.
 	Logger hclog.Logger
@@ -114,6 +124,7 @@ func Serve(cfg Config) {
 					Provider:       server,
 					ChatCompletion: server.chatCompletionServer(),
 					Embeddings:     server.embeddingsServer(),
+					Transcription:  server.transcriptionServer(),
 				},
 			},
 		},
