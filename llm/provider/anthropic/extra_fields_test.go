@@ -501,6 +501,32 @@ func TestBuildParams_ExtraFields_ForwardedDisabledThinkingOnAModelThatCannotTurn
 	})
 }
 
+func TestBuildParams_ExtraFields_ForwardedThinkingBudgetOnAnAdaptiveModel(t *testing.T) {
+	extra := map[string]any{"thinking": map[string]any{"type": "enabled", "budget_tokens": 2048, "display": "omitted"}}
+	for _, model := range []string{"claude-sonnet-4-6", "claude-haiku-5-5", "claude-opus-5-5"} {
+		body := marshalModelParams(t, model, llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")), llm.WithExtraFields(extra))
+		want := map[string]any{"type": "adaptive", "display": "omitted"}
+		if got := body["thinking"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: thinking = %v, want %v", model, got, want)
+		}
+	}
+
+	t.Run("is logged", func(t *testing.T) {
+		dropped := droppedModelFields(t, "claude-sonnet-4-6", extra)
+		if !reflect.DeepEqual(dropped, []string{"thinking.budget_tokens"}) {
+			t.Errorf("dropped = %v, want [thinking.budget_tokens]", dropped)
+		}
+	})
+
+	t.Run("is kept on a model taking a budget", func(t *testing.T) {
+		body := marshalModelParams(t, "claude-sonnet-4-5", llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")), llm.WithExtraFields(extra))
+		thinking, _ := body["thinking"].(map[string]any)
+		if thinking["type"] != "enabled" || thinking["budget_tokens"] != float64(2048) {
+			t.Errorf("thinking = %v, want it forwarded as it is", body["thinking"])
+		}
+	})
+}
+
 func TestBuildParams_ExtraFields_LogsTheTemperatureAForwardedThinkingDrops(t *testing.T) {
 	dropped := droppedFields(t, map[string]any{"thinking": map[string]any{"type": "adaptive"}}, llm.WithTemperature(0.5))
 	if !reflect.DeepEqual(dropped, []string{"temperature"}) {

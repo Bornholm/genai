@@ -30,10 +30,11 @@ const (
 
 // modelVersion extracts the family and, when there is one, the major and
 // minor version from a Claude model id, wherever it sits in the string:
-// claude-haiku-5-5, claude-sonnet-4-5-20250929,
+// claude-haiku-5-5, claude-sonnet-4.6, claude-sonnet-4-5-20250929,
 // us.anthropic.claude-opus-4-1-v1:0, claude-mythos-preview. A date suffix
-// is not mistaken for a minor version, which has at most two digits.
-var modelVersion = regexp.MustCompile(`claude-(haiku|sonnet|opus|fable|mythos)(?:-(\d+)(?:-(\d{1,2}))?)?(?:\D|$)`)
+// is not mistaken for a minor version, which has at most two digits; the
+// minor version follows a dash or, as some gateways write it, a dot.
+var modelVersion = regexp.MustCompile(`claude-(haiku|sonnet|opus|fable|mythos)(?:-(\d+)(?:[-.](\d{1,2}))?)?(?:\D|$)`)
 
 // modelTraits is what the request builder needs to know of a model.
 type modelTraits struct {

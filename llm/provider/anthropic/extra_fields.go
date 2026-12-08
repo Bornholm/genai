@@ -85,7 +85,9 @@ const maxUserIDLength = 256
 //     dropped and a forced tool choice falls back to auto, as with an
 //     option enabling it. One disabling thinking on a model that cannot turn
 //     it off is dropped for output_config.effort low, as the typed option
-//     does, and thinking stays on.
+//     does, and thinking stays on. One enabling it with a budget on a
+//     model that refuses budget_tokens becomes adaptive thinking, the
+//     budget dropped, as the typed option does with MaxTokens.
 //   - temperature is capped at maxTemperature, the OpenAI range going up to
 //     2, and dropped under thinking or on a model refusing sampling, as the
 //     typed option is.
@@ -204,6 +206,14 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 			if lowestEffortInstead {
 				drop(key)
 				continue
+			}
+			if traits.style != thinkingBudget {
+				if adaptive, budget, ok := adaptiveThinking(value); ok {
+					if budget {
+						drop("thinking.budget_tokens")
+					}
+					value = adaptive
+				}
 			}
 			remaining[key] = value
 
@@ -325,6 +335,30 @@ func forwardedThinking(value any) (on, set bool) {
 		return false, true
 	}
 	return false, false
+}
+
+// adaptiveThinking rewrites a forwarded thinking of type enabled as the
+// adaptive thinking a model refusing budget_tokens takes, keeping the fields
+// besides type and budget_tokens, display for instance. It reports whether
+// the value had a budget to drop and whether it rewrote it: thinking of
+// another type, or not an object, is left alone.
+func adaptiveThinking(value any) (adaptive map[string]any, budget, ok bool) {
+	config, isObject := value.(map[string]any)
+	if !isObject || config["type"] != "enabled" {
+		return nil, false, false
+	}
+	adaptive = make(map[string]any, len(config))
+	for key, field := range config {
+		switch key {
+		case "type":
+		case "budget_tokens":
+			budget = true
+		default:
+			adaptive[key] = field
+		}
+	}
+	adaptive["type"] = "adaptive"
+	return adaptive, budget, true
 }
 
 // unforceToolChoice turns a tool choice forcing a tool into auto, the one
