@@ -70,8 +70,9 @@ const maxUserIDLength = 256
 // messagesAPIFields) and drops the rest. Each field dropped, in whole or in
 // part, is logged at debug level. It runs after the typed options, whose rules
 // it follows: thinking is whether buildParams enabled it, unless a forwarded
-// thinking field says otherwise, and refusesSampling whether the model refuses
-// temperature, top_p and top_k whatever thinking does (see modelTraits).
+// thinking field says otherwise, and traits what the model refuses (see
+// modelTraits): temperature, top_p and top_k whatever thinking does, and,
+// for some, thinking.type disabled.
 //
 //   - stop becomes stop_sequences.
 //   - user becomes metadata.user_id, as a fingerprint: the API asks for an
@@ -82,7 +83,9 @@ const maxUserIDLength = 256
 //   - thinking, forwarded as it is, turns the rules below on or off. When it
 //     enables thinking, the temperature, set by an option or forwarded, is
 //     dropped and a forced tool choice falls back to auto, as with an
-//     option enabling it.
+//     option enabling it. One disabling thinking on a model that cannot turn
+//     it off is dropped for output_config.effort low, as the typed option
+//     does, and thinking stays on.
 //   - temperature is capped at maxTemperature, the OpenAI range going up to
 //     2, and dropped under thinking or on a model refusing sampling, as the
 //     typed option is.
@@ -105,7 +108,7 @@ const maxUserIDLength = 256
 //   - metadata and service_tier exist on both APIs with different values.
 //     Only metadata.user_id is kept, OpenAI's other tags dropped, and
 //     service_tier only with a value the Messages API accepts.
-func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewParams, extra map[string]any, thinking, refusesSampling bool) {
+func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewParams, extra map[string]any, thinking bool, traits modelTraits) {
 	if len(extra) == 0 {
 		return
 	}
@@ -115,7 +118,19 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 	drop := func(key string) { dropped = append(dropped, key) }
 	var user, metadataUserID string
 
-	if on, set := forwardedThinking(extra["thinking"]); set && on != thinking {
+	refusesSampling := traits.refusesSampling
+
+	// A model that cannot turn thinking off refuses thinking.type disabled:
+	// it gets the lowest effort instead, as the typed option has it, and
+	// thinking stays on.
+	on, set := forwardedThinking(extra["thinking"])
+	lowestEffortInstead := set && !on && traits.style == thinkingAlwaysOn
+	if lowestEffortInstead {
+		params.OutputConfig.Effort = anthropicsdk.OutputConfigEffortLow
+		on = true
+	}
+
+	if set && on != thinking {
 		thinking = on
 		if thinking {
 			if params.Temperature.Valid() {
@@ -184,6 +199,13 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 			default:
 				drop(key)
 			}
+
+		case "thinking":
+			if lowestEffortInstead {
+				drop(key)
+				continue
+			}
+			remaining[key] = value
 
 		case "tool_choice", "parallel_tool_calls":
 			// Applied below, once the tool choice they refine is known.

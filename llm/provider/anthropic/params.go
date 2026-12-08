@@ -120,7 +120,7 @@ func buildParams(ctx context.Context, opts *llm.ChatCompletionOptions, model str
 	params.System = system
 	params.Messages = messages
 
-	configureExtraFields(ctx, params, opts.ExtraFields, thinking, traits.refusesSampling)
+	configureExtraFields(ctx, params, opts.ExtraFields, thinking, traits)
 
 	return params, nil
 }
