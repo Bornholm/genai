@@ -29,6 +29,8 @@ type ReasoningOptions struct {
 	// MaxTokens specifies the exact token budget for reasoning (Anthropic-style).
 	// Supported by: Anthropic Claude reasoning models, Gemini thinking models.
 	// For providers only supporting effort levels, this is mapped to the nearest level.
+	// Anthropic models with adaptive thinking (Claude 4.6 and later) take no
+	// budget and ignore it: they think adaptively at their default effort.
 	MaxTokens *int
 
 	// Exclude controls whether reasoning tokens are returned in the response.

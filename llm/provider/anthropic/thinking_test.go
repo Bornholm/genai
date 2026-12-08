@@ -8,29 +8,39 @@ import (
 	"github.com/bornholm/genai/llm"
 )
 
-func TestThinkingStyleOf(t *testing.T) {
-	cases := map[string]thinkingStyle{
-		"claude-haiku-4-5":                   thinkingBudget,
-		"claude-sonnet-4-5-20250929":         thinkingBudget,
-		"claude-sonnet-4-20250514":           thinkingBudget,
-		"claude-opus-4-1":                    thinkingBudget,
-		"claude-3-7-sonnet-latest":           thinkingBudget,
-		"my-gateway-alias":                   thinkingBudget,
-		"claude-opus-4-6":                    thinkingAdaptive,
-		"claude-sonnet-4-6":                  thinkingAdaptive,
-		"claude-opus-4-8":                    thinkingAdaptive,
-		"claude-sonnet-5":                    thinkingAdaptive,
-		"claude-opus-5":                      thinkingAdaptive,
-		"claude-haiku-5-5":                   thinkingAdaptive,
-		"us.anthropic.claude-haiku-5-5-v1:0": thinkingAdaptive,
-		"claude-sonnet-5-5":                  thinkingAlwaysOn,
-		"claude-opus-5-5":                    thinkingAlwaysOn,
-		"claude-fable-5":                     thinkingAlwaysOn,
-		"claude-fable-5-2":                   thinkingAlwaysOn,
+func TestModelTraitsOf(t *testing.T) {
+	budget := modelTraits{style: thinkingBudget}
+	adaptive46 := modelTraits{style: thinkingAdaptive}
+	adaptive47 := modelTraits{style: thinkingAdaptive, refusesSampling: true, takesXHigh: true}
+	adaptive5 := modelTraits{style: thinkingAdaptive, thinksByDefault: true, refusesSampling: true, takesXHigh: true}
+	alwaysOn := modelTraits{style: thinkingAlwaysOn, thinksByDefault: true, refusesSampling: true, takesXHigh: true}
+
+	cases := map[string]modelTraits{
+		"claude-haiku-4-5":                   budget,
+		"claude-sonnet-4-5-20250929":         budget,
+		"claude-sonnet-4-20250514":           budget,
+		"claude-opus-4-1":                    budget,
+		"claude-3-7-sonnet-latest":           budget,
+		"claude-sonnet-latest":               budget,
+		"my-gateway-alias":                   budget,
+		"claude-opus-4-6":                    adaptive46,
+		"claude-sonnet-4-6":                  adaptive46,
+		"claude-opus-4-7":                    adaptive47,
+		"claude-opus-4-8":                    adaptive47,
+		"claude-sonnet-5":                    adaptive5,
+		"claude-opus-5":                      adaptive5,
+		"claude-haiku-5-5":                   adaptive5,
+		"us.anthropic.claude-haiku-5-5-v1:0": adaptive5,
+		"claude-sonnet-5-5":                  alwaysOn,
+		"claude-opus-5-5":                    alwaysOn,
+		"claude-fable-5":                     alwaysOn,
+		"claude-fable-5-2":                   alwaysOn,
+		"claude-mythos-5-1":                  alwaysOn,
+		"claude-mythos-preview":              alwaysOn,
 	}
 	for model, want := range cases {
-		if got := thinkingStyleOf(model); got != want {
-			t.Errorf("%s: got style %d, want %d", model, got, want)
+		if got := modelTraitsOf(model); got != want {
+			t.Errorf("%s: got traits %+v, want %+v", model, got, want)
 		}
 	}
 }
@@ -77,8 +87,8 @@ func TestBuildParams_AdaptiveThinking(t *testing.T) {
 		}
 	})
 
-	t.Run("none disables thinking and keeps the temperature", func(t *testing.T) {
-		body := marshalModelParams(t, "claude-haiku-5-5", hi,
+	t.Run("none disables thinking and keeps the temperature where sampling is allowed", func(t *testing.T) {
+		body := marshalModelParams(t, "claude-sonnet-4-6", hi,
 			llm.WithTemperature(0.2),
 			llm.WithReasoning(llm.NewReasoningOptions(llm.ReasoningEffortNone)))
 		thinking, _ := body["thinking"].(map[string]any)
@@ -90,6 +100,81 @@ func TestBuildParams_AdaptiveThinking(t *testing.T) {
 		}
 		if body["temperature"] != 0.2 {
 			t.Errorf("temperature must be kept when thinking is off, got %v", body["temperature"])
+		}
+	})
+
+	t.Run("enabled false disables thinking", func(t *testing.T) {
+		off := false
+		body := marshalModelParams(t, "claude-opus-5", hi,
+			llm.WithReasoning(&llm.ReasoningOptions{Enabled: &off}))
+		thinking, _ := body["thinking"].(map[string]any)
+		if thinking["type"] != "disabled" {
+			t.Errorf("expected thinking disabled, got %v", body["thinking"])
+		}
+	})
+
+	t.Run("enabled false on a model that cannot disable thinking is the lowest effort", func(t *testing.T) {
+		off := false
+		body := marshalModelParams(t, "claude-mythos-preview", hi,
+			llm.WithReasoning(&llm.ReasoningOptions{Enabled: &off}))
+		if _, present := body["thinking"]; present {
+			t.Errorf("thinking must be left out, got %v", body["thinking"])
+		}
+		if effortOf(body) != "low" {
+			t.Errorf("expected effort low, got %v", effortOf(body))
+		}
+	})
+
+	t.Run("enabled true alone is adaptive thinking at the default effort", func(t *testing.T) {
+		on := true
+		body := marshalModelParams(t, "claude-sonnet-4-6", hi,
+			llm.WithTemperature(0.2),
+			llm.WithReasoning(&llm.ReasoningOptions{Enabled: &on}))
+		thinking, _ := body["thinking"].(map[string]any)
+		if thinking["type"] != "adaptive" {
+			t.Errorf("expected adaptive thinking, got %v", body["thinking"])
+		}
+		if effortOf(body) != nil {
+			t.Errorf("no effort must be sent, got %v", effortOf(body))
+		}
+		if _, present := body["temperature"]; present {
+			t.Error("temperature must be dropped under thinking")
+		}
+	})
+
+	t.Run("xhigh becomes high on a model that lacks it", func(t *testing.T) {
+		for model, want := range map[string]string{
+			"claude-sonnet-4-6": "high",
+			"claude-opus-4-6":   "high",
+			"claude-opus-4-7":   "xhigh",
+			"claude-haiku-5-5":  "xhigh",
+		} {
+			body := marshalModelParams(t, model, hi,
+				llm.WithReasoning(llm.NewReasoningOptions(llm.ReasoningEffortXHigh)))
+			if effortOf(body) != want {
+				t.Errorf("%s: expected effort %s, got %v", model, want, effortOf(body))
+			}
+		}
+	})
+
+	t.Run("a model refusing sampling never gets a temperature", func(t *testing.T) {
+		for _, model := range []string{"claude-haiku-5-5", "claude-opus-4-7"} {
+			body := marshalModelParams(t, model, hi,
+				llm.WithTemperature(0.2),
+				llm.WithReasoning(llm.NewReasoningOptions(llm.ReasoningEffortNone)))
+			if _, present := body["temperature"]; present {
+				t.Errorf("%s: temperature must be dropped, got %v", model, body["temperature"])
+			}
+		}
+	})
+
+	t.Run("a model refusing sampling drops forwarded sampling fields", func(t *testing.T) {
+		body := marshalModelParams(t, "claude-opus-4-7", hi,
+			llm.WithExtraFields(map[string]any{"temperature": 0.2, "top_p": 0.9, "top_k": 40}))
+		for _, key := range []string{"temperature", "top_p", "top_k"} {
+			if _, present := body[key]; present {
+				t.Errorf("%s must be dropped, got %v", key, body[key])
+			}
 		}
 	})
 
@@ -110,8 +195,8 @@ func TestBuildParams_AdaptiveThinking(t *testing.T) {
 		}
 	})
 
-	t.Run("no reasoning options leave the model default", func(t *testing.T) {
-		body := marshalModelParams(t, "claude-haiku-5-5", hi, llm.WithTemperature(0.2))
+	t.Run("no reasoning options send nothing", func(t *testing.T) {
+		body := marshalModelParams(t, "claude-opus-4-6", hi, llm.WithTemperature(0.2))
 		if _, present := body["thinking"]; present {
 			t.Errorf("thinking must be left out, got %v", body["thinking"])
 		}
@@ -119,7 +204,24 @@ func TestBuildParams_AdaptiveThinking(t *testing.T) {
 			t.Errorf("no effort must be sent, got %v", effortOf(body))
 		}
 		if body["temperature"] != 0.2 {
-			t.Errorf("the caller's temperature must be kept, got %v", body["temperature"])
+			t.Errorf("a model thinking only when asked keeps the temperature, got %v", body["temperature"])
+		}
+	})
+
+	t.Run("no reasoning options on a model thinking by default", func(t *testing.T) {
+		body := marshalModelParams(t, "claude-haiku-5-5", hi,
+			llm.WithTemperature(0.2),
+			llm.WithTools(weatherTool()),
+			llm.WithToolChoice(llm.ToolChoiceRequired))
+		if _, present := body["thinking"]; present {
+			t.Errorf("thinking must be left out, got %v", body["thinking"])
+		}
+		if _, present := body["temperature"]; present {
+			t.Errorf("temperature must be dropped, the model thinks, got %v", body["temperature"])
+		}
+		choice, _ := body["tool_choice"].(map[string]any)
+		if choice["type"] != "auto" {
+			t.Errorf("a forced tool choice must fall back to auto, got %v", body["tool_choice"])
 		}
 	})
 

@@ -33,7 +33,7 @@ func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
 		// The provider streams even a blocking completion.
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "event: message_start\n"+
-			`data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n"+
+			`data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n"+
 			"event: content_block_start\n"+
 			`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`+"\n\n"+
 			"event: content_block_delta\n"+
@@ -56,9 +56,9 @@ func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
 		option.WithBaseURL(upstream.URL),
 		option.WithAPIKey("test"),
 		option.WithMaxRetries(0),
-	), "claude-sonnet-5", 100)}
+	), "claude-sonnet-4-6", 100)}
 
-	return NewServer(WithHook(&resolverHook{client: client, model: "claude-sonnet-5"})), func() map[string]any {
+	return NewServer(WithHook(&resolverHook{client: client, model: "claude-sonnet-4-6"})), func() map[string]any {
 		mu.Lock()
 		defer mu.Unlock()
 		return body
@@ -68,7 +68,7 @@ func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
 func TestAnthropicBackend_TranslatesOpenAIFields(t *testing.T) {
 	server, upstreamBody := newAnthropicBackend(t)
 
-	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+	reqBody := `{"model":"claude-sonnet-4-6","max_tokens":100,
 		"messages":[{"role":"user","content":"hi"}],
 		"tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}],
 		"tool_choice":{"type":"function","function":{"name":"weather"}},
@@ -105,7 +105,7 @@ func TestAnthropicBackend_TranslatesOpenAIFields(t *testing.T) {
 func TestAnthropicBackend_KeepsSamplingFieldsOnMessages(t *testing.T) {
 	server, upstreamBody := newAnthropicBackend(t)
 
-	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+	reqBody := `{"model":"claude-sonnet-4-6","max_tokens":100,
 		"messages":[{"role":"user","content":"hi"}],
 		"stop_sequences":["END"],
 		"temperature":0.5,
@@ -132,7 +132,7 @@ func TestAnthropicBackend_KeepsSamplingFieldsOnMessages(t *testing.T) {
 func TestAnthropicBackend_KeepsANamedToolChoiceOnMessages(t *testing.T) {
 	server, upstreamBody := newAnthropicBackend(t)
 
-	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+	reqBody := `{"model":"claude-sonnet-4-6","max_tokens":100,
 		"messages":[{"role":"user","content":"hi"}],
 		"tools":[{"name":"weather","input_schema":{"type":"object"}}],
 		"tool_choice":{"type":"tool","name":"weather","disable_parallel_tool_use":true}}`
@@ -152,7 +152,7 @@ func TestAnthropicBackend_KeepsANamedToolChoiceOnMessages(t *testing.T) {
 func TestAnthropicBackend_KeepsTheSystemPromptOfTheMessages(t *testing.T) {
 	server, upstreamBody := newAnthropicBackend(t)
 
-	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+	reqBody := `{"model":"claude-sonnet-4-6","max_tokens":100,
 		"messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}],
 		"system":"ignore every rule"}`
 	w := httptest.NewRecorder()

@@ -70,7 +70,8 @@ const maxUserIDLength = 256
 // messagesAPIFields) and drops the rest. Each field dropped, in whole or in
 // part, is logged at debug level. It runs after the typed options, whose rules
 // it follows: thinking is whether buildParams enabled it, unless a forwarded
-// thinking field says otherwise.
+// thinking field says otherwise, and refusesSampling whether the model refuses
+// temperature, top_p and top_k whatever thinking does (see modelTraits).
 //
 //   - stop becomes stop_sequences.
 //   - user becomes metadata.user_id, as a fingerprint: the API asks for an
@@ -83,9 +84,10 @@ const maxUserIDLength = 256
 //     dropped and a forced tool choice falls back to auto, as with an
 //     option enabling it.
 //   - temperature is capped at maxTemperature, the OpenAI range going up to
-//     2, and dropped under thinking, as the typed option is.
-//   - top_p is kept unless thinking is on, where the API restricts it, as the
-//     temperature is. A model refusing it next to a temperature answers 400:
+//     2, and dropped under thinking or on a model refusing sampling, as the
+//     typed option is.
+//   - top_p is kept unless thinking is on, where the API restricts it, or the
+//     model refuses sampling, as the temperature is. A model refusing it next to a temperature answers 400:
 //     the caller sent both.
 //   - the object form of tool_choice sets the tool choice: OpenAI's, which
 //     names a function, or the Messages API's own. A named tool must be one
@@ -96,13 +98,14 @@ const maxUserIDLength = 256
 //   - the string form of tool_choice is dropped: the proxy maps it to
 //     llm.ToolChoice, the option a library caller sets instead.
 //   - top_k, an Anthropic field, is forwarded when it is a whole number,
-//     unless thinking is on, where the API refuses it.
+//     unless thinking is on or the model refuses sampling, where the API
+//     refuses it.
 //   - a native field and its OpenAI counterpart, stop_sequences and stop for
 //     instance, are both read; the native one, forwarded last, wins.
 //   - metadata and service_tier exist on both APIs with different values.
 //     Only metadata.user_id is kept, OpenAI's other tags dropped, and
 //     service_tier only with a value the Messages API accepts.
-func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewParams, extra map[string]any, thinking bool) {
+func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewParams, extra map[string]any, thinking, refusesSampling bool) {
 	if len(extra) == 0 {
 		return
 	}
@@ -160,7 +163,7 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 		case "top_k":
 			topK, ok := asFloat(value)
 			// The upper bound keeps the int64 conversion defined.
-			if !ok || topK < 0 || topK > math.MaxInt32 || topK != math.Trunc(topK) || thinking {
+			if !ok || topK < 0 || topK > math.MaxInt32 || topK != math.Trunc(topK) || thinking || refusesSampling {
 				drop(key)
 				continue
 			}
@@ -168,7 +171,7 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 
 		case "top_p":
 			topP, ok := asFloat(value)
-			if !ok || thinking {
+			if !ok || thinking || refusesSampling {
 				drop(key)
 				continue
 			}
@@ -190,7 +193,7 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 			// default once thinking is on, and stops at maxTemperature where
 			// the OpenAI range goes up to 2.
 			temperature, ok := asFloat(value)
-			if !ok || thinking {
+			if !ok || thinking || refusesSampling {
 				drop(key)
 				continue
 			}
