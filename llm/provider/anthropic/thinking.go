@@ -16,9 +16,10 @@ const (
 	// when asked to: Claude 4.5 and earlier, and any model name the
 	// provider does not recognise, a gateway alias for instance.
 	thinkingBudget thinkingStyle = iota
-	// thinkingAdaptive models think by default, refuse budget_tokens,
-	// take their depth from output_config.effort and accept
+	// thinkingAdaptive models refuse budget_tokens, take thinking.type
+	// adaptive and their depth from output_config.effort, and accept
 	// thinking.type disabled: Claude Haiku, Sonnet and Opus from 4.6 on.
+	// Whether they think when not asked to is modelTraits.thinksByDefault.
 	thinkingAdaptive
 	// thinkingAlwaysOn models are adaptive models that also refuse
 	// thinking.type disabled: Claude Fable and Mythos, Sonnet and Opus

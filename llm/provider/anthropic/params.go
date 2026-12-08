@@ -126,7 +126,7 @@ func buildParams(ctx context.Context, opts *llm.ChatCompletionOptions, model str
 }
 
 // configureThinking maps llm.ReasoningOptions to the thinking configuration
-// of a model that takes a budget (see thinkingStyleOf) and reports whether
+// of a model that takes a budget (see modelTraitsOf) and reports whether
 // thinking ended up enabled.
 //
 // An explicit MaxTokens becomes budget_tokens verbatim; an effort level is

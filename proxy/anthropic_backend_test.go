@@ -16,8 +16,16 @@ import (
 )
 
 // newAnthropicBackend serves the proxy from an anthropic client whose upstream
-// records the request body it receives and answers with a short message.
+// records the request body it receives and answers with a short message. Its
+// model, Claude Sonnet 4.6, takes sampling fields and a forced tool choice,
+// so the translation of the OpenAI fields is seen as it is.
 func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
+	t.Helper()
+	return newAnthropicBackendFor(t, "claude-sonnet-4-6")
+}
+
+// newAnthropicBackendFor is newAnthropicBackend serving the given model.
+func newAnthropicBackendFor(t *testing.T, model string) (*Server, func() map[string]any) {
 	t.Helper()
 
 	var (
@@ -56,9 +64,9 @@ func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
 		option.WithBaseURL(upstream.URL),
 		option.WithAPIKey("test"),
 		option.WithMaxRetries(0),
-	), "claude-sonnet-4-6", 100)}
+	), model, 100)}
 
-	return NewServer(WithHook(&resolverHook{client: client, model: "claude-sonnet-4-6"})), func() map[string]any {
+	return NewServer(WithHook(&resolverHook{client: client, model: model})), func() map[string]any {
 		mu.Lock()
 		defer mu.Unlock()
 		return body
@@ -126,6 +134,33 @@ func TestAnthropicBackend_KeepsSamplingFieldsOnMessages(t *testing.T) {
 	}
 	if body["top_p"] != 0.9 || body["temperature"] != 0.5 {
 		t.Errorf("top_p = %v, temperature = %v, want both kept", body["top_p"], body["temperature"])
+	}
+}
+
+func TestAnthropicBackend_FollowsTheRulesOfAModelThinkingByDefault(t *testing.T) {
+	server, upstreamBody := newAnthropicBackendFor(t, "claude-sonnet-5")
+
+	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+		"messages":[{"role":"user","content":"hi"}],
+		"temperature":0.5,
+		"top_p":0.9,
+		"tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}],
+		"tool_choice":"required"}`
+	w := httptest.NewRecorder()
+	server.handleChatCompletions(w, buildMessagesRequest(t, "/v1/chat/completions", reqBody))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusOK, w.Body.String())
+	}
+
+	body := upstreamBody()
+	for _, key := range []string{"temperature", "top_p", "thinking"} {
+		if _, ok := body[key]; ok {
+			t.Errorf("%s reached the Messages API, the model refuses it: %v", key, body[key])
+		}
+	}
+	if got := body["tool_choice"]; !reflect.DeepEqual(got, map[string]any{"type": "auto"}) {
+		t.Errorf("tool_choice = %v, want auto: the model thinks and refuses a forced tool", got)
 	}
 }
 
