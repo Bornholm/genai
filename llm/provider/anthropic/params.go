@@ -45,9 +45,15 @@ func buildParams(ctx context.Context, opts *llm.ChatCompletionOptions, model str
 		params.MaxTokens = int64(*opts.MaxCompletionTokens)
 	}
 
-	thinking, err := configureThinking(params, opts.Reasoning, opts.MaxCompletionTokens != nil, defaultMaxTokens)
-	if err != nil {
-		return nil, errors.WithStack(err)
+	var thinking bool
+	if style := thinkingStyleOf(model); style != thinkingBudget {
+		thinking = configureAdaptiveThinking(params, opts.Reasoning, style)
+	} else {
+		var err error
+		thinking, err = configureThinking(params, opts.Reasoning, opts.MaxCompletionTokens != nil, defaultMaxTokens)
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
 	}
 
 	// The API rejects any temperature but the default once thinking is on;
@@ -118,7 +124,8 @@ func buildParams(ctx context.Context, opts *llm.ChatCompletionOptions, model str
 }
 
 // configureThinking maps llm.ReasoningOptions to the thinking configuration
-// and reports whether thinking ended up enabled.
+// of a model that takes a budget (see thinkingStyleOf) and reports whether
+// thinking ended up enabled.
 //
 // An explicit MaxTokens becomes budget_tokens verbatim; an effort level is
 // converted to a share of max_tokens. The API requires

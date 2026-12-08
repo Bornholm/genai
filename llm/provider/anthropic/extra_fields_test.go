@@ -325,7 +325,7 @@ func droppedFields(t *testing.T, extra map[string]any, funcs ...llm.ChatCompleti
 
 	funcs = append([]llm.ChatCompletionOptionFunc{llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi"))}, funcs...)
 	funcs = append(funcs, llm.WithExtraFields(extra))
-	if _, err := buildParams(context.Background(), llm.NewChatCompletionOptions(funcs...), "claude-sonnet-5", DefaultMaxTokens); err != nil {
+	if _, err := buildParams(context.Background(), llm.NewChatCompletionOptions(funcs...), "claude-haiku-4-5", DefaultMaxTokens); err != nil {
 		t.Fatalf("could not build params: %+v", err)
 	}
 
