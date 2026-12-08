@@ -13,7 +13,7 @@ import (
 // wire JSON, which is what the assertions care about.
 func marshalParams(t *testing.T, funcs ...llm.ChatCompletionOptionFunc) map[string]any {
 	t.Helper()
-	params, err := buildParams(context.Background(), llm.NewChatCompletionOptions(funcs...), "claude-sonnet-5", DefaultMaxTokens)
+	params, err := buildParams(context.Background(), llm.NewChatCompletionOptions(funcs...), "claude-haiku-4-5", DefaultMaxTokens)
 	if err != nil {
 		t.Fatalf("could not build params: %+v", err)
 	}
@@ -133,7 +133,7 @@ func TestBuildParams_FoldsToolResultsIntoOneUserTurn(t *testing.T) {
 func TestBuildParams_ToolMessageWithoutToolInterfaceIsRejected(t *testing.T) {
 	_, err := buildParams(context.Background(), llm.NewChatCompletionOptions(llm.WithMessages(
 		llm.NewMessage(llm.RoleTool, "orphan"),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Fatal("expected an error for a tool message without an ID")
 	}
@@ -223,7 +223,7 @@ func TestBuildParams_Thinking(t *testing.T) {
 			llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")),
 			llm.WithMaxCompletionTokens(1000),
 			llm.WithReasoning(llm.NewReasoningOptions(llm.ReasoningEffortLow)),
-		), "claude-sonnet-5", DefaultMaxTokens)
+		), "claude-haiku-4-5", DefaultMaxTokens)
 		if err == nil {
 			t.Fatal("expected an error when max_tokens cannot hold the minimum budget")
 		}
@@ -272,7 +272,7 @@ func TestBuildParams_Thinking(t *testing.T) {
 		params, err := buildParams(context.Background(), llm.NewChatCompletionOptions(
 			llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")),
 			llm.WithReasoning(&llm.ReasoningOptions{MaxTokens: &budget}),
-		), "claude-sonnet-5", 16384)
+		), "claude-haiku-4-5", 16384)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -400,7 +400,7 @@ func TestBuildParams_EffortClampsUnderALargeConfiguredDefault(t *testing.T) {
 	params, err := buildParams(context.Background(), llm.NewChatCompletionOptions(
 		llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")),
 		llm.WithReasoning(llm.NewReasoningOptions(llm.ReasoningEffortXHigh)),
-	), "claude-sonnet-5", 64000)
+	), "claude-haiku-4-5", 64000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func TestBuildParams_TooManyBreakpointsIsRejected(t *testing.T) {
 		llm.NewMessageWithCacheControl(llm.RoleUser, "3", cc),
 		llm.NewMessageWithCacheControl(llm.RoleAssistant, "4", cc),
 		llm.NewMessage(llm.RoleUser, "5"),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Fatal("expected more than 4 breakpoints to be rejected locally")
 	}
@@ -528,7 +528,7 @@ func TestBuildParams_AudioAttachmentRejected(t *testing.T) {
 	}
 	_, err = buildParams(context.Background(), llm.NewChatCompletionOptions(llm.WithMessages(
 		llm.NewMultimodalMessage(llm.RoleUser, "Listen", audio),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Fatal("expected audio attachments to be rejected")
 	}
@@ -563,7 +563,7 @@ func TestBuildParams_TemperatureIsClampedToOne(t *testing.T) {
 func TestBuildParams_OnlySystemMessagesIsRejected(t *testing.T) {
 	_, err := buildParams(context.Background(), llm.NewChatCompletionOptions(llm.WithMessages(
 		llm.NewMessage(llm.RoleSystem, "You are terse."),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Fatal("expected a validation error for a conversation without any turn")
 	}
@@ -578,7 +578,7 @@ func TestBuildParams_MalformedRequiredIsRejected(t *testing.T) {
 	_, err := buildParams(context.Background(), llm.NewChatCompletionOptions(
 		llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")),
 		llm.WithTools(tool),
-	), "claude-sonnet-5", DefaultMaxTokens)
+	), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Fatal("expected an error for a non-string entry in required")
 	}
@@ -700,7 +700,7 @@ func TestBuildParams_NonObjectToolSchemaIsRejected(t *testing.T) {
 	_, err := buildParams(context.Background(), llm.NewChatCompletionOptions(
 		llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")),
 		llm.WithTools(tool),
-	), "claude-sonnet-5", DefaultMaxTokens)
+	), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Fatal("expected a non-object tool schema to be rejected")
 	}
@@ -710,13 +710,13 @@ func TestBuildParams_CacheControlValidation(t *testing.T) {
 	bad := "2h"
 	_, err := buildParams(context.Background(), llm.NewChatCompletionOptions(llm.WithMessages(
 		llm.NewMessageWithCacheControl(llm.RoleUser, "Hi", &llm.CacheControl{Type: "ephemeral", TTL: &bad}),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Error("expected an unsupported TTL to be rejected")
 	}
 	_, err = buildParams(context.Background(), llm.NewChatCompletionOptions(llm.WithMessages(
 		llm.NewMessageWithCacheControl(llm.RoleUser, "Hi", &llm.CacheControl{Type: "persistent"}),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Error("expected an unsupported cache type to be rejected")
 	}
@@ -741,7 +741,7 @@ func TestBuildParams_UnsignedReasoningOnlyTurnIsRejected(t *testing.T) {
 		llm.NewMessage(llm.RoleUser, "A"),
 		llm.NewAssistantReasoningMessage("", "thought", nil),
 		llm.NewMessage(llm.RoleUser, "B"),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Fatal("expected an assistant turn made of unsigned reasoning only to be rejected rather than dropped")
 	}
@@ -759,7 +759,7 @@ func TestBuildParams_BreakpointsAreCountedOncePlaced(t *testing.T) {
 			{Type: llm.ReasoningDetailTypeText, Text: "t", Signature: "sig"},
 		}), cc: cc},
 		llm.NewMessageWithCacheControl(llm.RoleUser, "3", cc),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err != nil {
 		t.Fatalf("hints producing no marker must not count toward the limit: %v", err)
 	}
@@ -794,7 +794,7 @@ func TestBuildParams_ReasoningErrorNamesTheProviderDefault(t *testing.T) {
 	_, err := buildParams(context.Background(), llm.NewChatCompletionOptions(
 		llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")),
 		llm.WithReasoning(llm.NewReasoningOptions(llm.ReasoningEffortLow)),
-	), "claude-sonnet-5", 1500)
+	), "claude-haiku-4-5", 1500)
 	if err == nil || !strings.Contains(err.Error(), "MAX_TOKENS") {
 		t.Errorf("the error must point at the provider default, got %v", err)
 	}
@@ -805,7 +805,7 @@ func TestBuildParams_RaiseIsBounded(t *testing.T) {
 	params, err := buildParams(context.Background(), llm.NewChatCompletionOptions(
 		llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")),
 		llm.WithReasoning(&llm.ReasoningOptions{MaxTokens: &budget}),
-	), "claude-sonnet-5", DefaultMaxTokens)
+	), "claude-haiku-4-5", DefaultMaxTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -835,7 +835,7 @@ func TestBuildParams_EmptyAssistantMessageIsRejected(t *testing.T) {
 		llm.NewMessage(llm.RoleUser, "A"),
 		llm.NewMessage(llm.RoleAssistant, ""),
 		llm.NewMessage(llm.RoleUser, "B"),
-	)), "claude-sonnet-5", DefaultMaxTokens)
+	)), "claude-haiku-4-5", DefaultMaxTokens)
 	if err == nil {
 		t.Fatal("expected an empty assistant turn to be rejected rather than folded away")
 	}

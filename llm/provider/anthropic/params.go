@@ -45,16 +45,24 @@ func buildParams(ctx context.Context, opts *llm.ChatCompletionOptions, model str
 		params.MaxTokens = int64(*opts.MaxCompletionTokens)
 	}
 
-	thinking, err := configureThinking(params, opts.Reasoning, opts.MaxCompletionTokens != nil, defaultMaxTokens)
-	if err != nil {
-		return nil, errors.WithStack(err)
+	traits := modelTraitsOf(model)
+	var thinking bool
+	if traits.style != thinkingBudget {
+		thinking = configureAdaptiveThinking(params, opts.Reasoning, traits)
+	} else {
+		var err error
+		thinking, err = configureThinking(params, opts.Reasoning, opts.MaxCompletionTokens != nil, defaultMaxTokens)
+		if err != nil {
+			return nil, errors.WithStack(err)
+		}
 	}
 
-	// The API rejects any temperature but the default once thinking is on;
+	// The API rejects any temperature but the default once thinking is on,
+	// and on the models that refuse sampling whatever thinking does;
 	// dropping it beats a 400 the caller cannot act on. It also caps the
 	// range at 1 where the shared options allow up to 2 (the OpenAI range),
 	// so a value above it is clamped rather than refused upstream.
-	if opts.Temperature != nil && !thinking {
+	if opts.Temperature != nil && !thinking && !traits.refusesSampling {
 		params.Temperature = anthropicsdk.Float(min(*opts.Temperature, maxTemperature))
 	}
 
@@ -112,13 +120,14 @@ func buildParams(ctx context.Context, opts *llm.ChatCompletionOptions, model str
 	params.System = system
 	params.Messages = messages
 
-	configureExtraFields(ctx, params, opts.ExtraFields, thinking)
+	configureExtraFields(ctx, params, opts.ExtraFields, thinking, traits)
 
 	return params, nil
 }
 
 // configureThinking maps llm.ReasoningOptions to the thinking configuration
-// and reports whether thinking ended up enabled.
+// of a model that takes a budget (see modelTraitsOf) and reports whether
+// thinking ended up enabled.
 //
 // An explicit MaxTokens becomes budget_tokens verbatim; an effort level is
 // converted to a share of max_tokens. The API requires

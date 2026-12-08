@@ -317,6 +317,12 @@ func TestBuildParams_ExtraFields_DropsFieldsTheProxyMaps(t *testing.T) {
 // fields the debug log reports dropped.
 func droppedFields(t *testing.T, extra map[string]any, funcs ...llm.ChatCompletionOptionFunc) []string {
 	t.Helper()
+	return droppedModelFields(t, "claude-haiku-4-5", extra, funcs...)
+}
+
+// droppedModelFields is droppedFields for the given model.
+func droppedModelFields(t *testing.T, model string, extra map[string]any, funcs ...llm.ChatCompletionOptionFunc) []string {
+	t.Helper()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	previous := slog.Default()
@@ -325,7 +331,7 @@ func droppedFields(t *testing.T, extra map[string]any, funcs ...llm.ChatCompleti
 
 	funcs = append([]llm.ChatCompletionOptionFunc{llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi"))}, funcs...)
 	funcs = append(funcs, llm.WithExtraFields(extra))
-	if _, err := buildParams(context.Background(), llm.NewChatCompletionOptions(funcs...), "claude-sonnet-5", DefaultMaxTokens); err != nil {
+	if _, err := buildParams(context.Background(), llm.NewChatCompletionOptions(funcs...), model, DefaultMaxTokens); err != nil {
 		t.Fatalf("could not build params: %+v", err)
 	}
 
@@ -461,6 +467,62 @@ func TestBuildParams_ExtraFields_ForwardedThinking(t *testing.T) {
 		)
 		if body["top_p"] != 0.9 || body["temperature"] != 0.5 {
 			t.Errorf("top_p = %v, temperature = %v, want both kept", body["top_p"], body["temperature"])
+		}
+	})
+}
+
+func TestBuildParams_ExtraFields_ForwardedDisabledThinkingOnAModelThatCannotTurnItOff(t *testing.T) {
+	for _, model := range []string{"claude-mythos-preview", "claude-sonnet-5-5"} {
+		body := marshalModelParams(t, model,
+			llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")),
+			llm.WithTools(weatherTool()),
+			llm.WithToolChoice(llm.ToolChoiceRequired),
+			llm.WithExtraFields(map[string]any{"thinking": map[string]any{"type": "disabled"}, "temperature": 0.5}),
+		)
+		if _, ok := body["thinking"]; ok {
+			t.Errorf("%s: thinking = %v, want it dropped, the model refuses disabled", model, body["thinking"])
+		}
+		if effortOf(body) != "low" {
+			t.Errorf("%s: effort = %v, want low in place of disabled thinking", model, effortOf(body))
+		}
+		if _, ok := body["temperature"]; ok {
+			t.Errorf("%s: temperature = %v, want it dropped, thinking stays on", model, body["temperature"])
+		}
+		if got := body["tool_choice"]; !reflect.DeepEqual(got, map[string]any{"type": "auto"}) {
+			t.Errorf("%s: tool_choice = %v, want auto, thinking stays on", model, got)
+		}
+	}
+
+	t.Run("is logged", func(t *testing.T) {
+		dropped := droppedModelFields(t, "claude-opus-5-5", map[string]any{"thinking": map[string]any{"type": "disabled"}})
+		if !reflect.DeepEqual(dropped, []string{"thinking"}) {
+			t.Errorf("dropped = %v, want [thinking]", dropped)
+		}
+	})
+}
+
+func TestBuildParams_ExtraFields_ForwardedThinkingBudgetOnAnAdaptiveModel(t *testing.T) {
+	extra := map[string]any{"thinking": map[string]any{"type": "enabled", "budget_tokens": 2048, "display": "omitted"}}
+	for _, model := range []string{"claude-sonnet-4-6", "claude-haiku-5-5", "claude-opus-5-5"} {
+		body := marshalModelParams(t, model, llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")), llm.WithExtraFields(extra))
+		want := map[string]any{"type": "adaptive", "display": "omitted"}
+		if got := body["thinking"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: thinking = %v, want %v", model, got, want)
+		}
+	}
+
+	t.Run("is logged", func(t *testing.T) {
+		dropped := droppedModelFields(t, "claude-sonnet-4-6", extra)
+		if !reflect.DeepEqual(dropped, []string{"thinking.budget_tokens"}) {
+			t.Errorf("dropped = %v, want [thinking.budget_tokens]", dropped)
+		}
+	})
+
+	t.Run("is kept on a model taking a budget", func(t *testing.T) {
+		body := marshalModelParams(t, "claude-sonnet-4-5", llm.WithMessages(llm.NewMessage(llm.RoleUser, "Hi")), llm.WithExtraFields(extra))
+		thinking, _ := body["thinking"].(map[string]any)
+		if thinking["type"] != "enabled" || thinking["budget_tokens"] != float64(2048) {
+			t.Errorf("thinking = %v, want it forwarded as it is", body["thinking"])
 		}
 	})
 }

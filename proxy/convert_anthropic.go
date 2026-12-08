@@ -27,6 +27,23 @@ type anthropicMessagesRequest struct {
 	StopSequences []string                 `json:"stop_sequences,omitempty"`
 	Stream        bool                     `json:"stream,omitempty"`
 	Thinking      *anthropicThinkingConfig `json:"thinking,omitempty"`
+	OutputConfig  *anthropicOutputConfig   `json:"output_config,omitempty"`
+}
+
+// anthropicOutputConfig is the part of output_config the proxy reads: the
+// effort of an adaptive thinking model.
+type anthropicOutputConfig struct {
+	Effort string `json:"effort,omitempty"` // "low" | "medium" | "high" | "xhigh" | "max"
+}
+
+// messagesEfforts maps output_config.effort to the reasoning effort the
+// providers take. max has no counterpart and is left out: the model's
+// default effort applies.
+var messagesEfforts = map[string]llm.ReasoningEffort{
+	"low":    llm.ReasoningEffortLow,
+	"medium": llm.ReasoningEffortMedium,
+	"high":   llm.ReasoningEffortHigh,
+	"xhigh":  llm.ReasoningEffortXHigh,
 }
 
 // anthropicThinkingConfig configures Anthropic's "extended thinking" feature.
@@ -183,16 +200,46 @@ func ParseMessagesRequest(body json.RawMessage) (model string, stream bool, opts
 		opts = append(opts, llm.WithToolChoice(llm.ToolChoiceAuto))
 	}
 
-	if req.Thinking != nil && req.Thinking.Type == "enabled" && req.Thinking.BudgetTokens != nil {
-		budget := *req.Thinking.BudgetTokens
-		enabled := true
-		opts = append(opts, llm.WithReasoning(&llm.ReasoningOptions{
-			MaxTokens: &budget,
-			Enabled:   &enabled,
-		}))
+	if reasoning := messagesReasoning(req.Thinking, req.OutputConfig); reasoning != nil {
+		opts = append(opts, llm.WithReasoning(reasoning))
 	}
 
 	return model, stream, opts, nil
+}
+
+// messagesReasoning reads the reasoning options of a Messages request:
+// thinking enabled, with its budget if any, adaptive or disabled, and the
+// effort output_config gives. Nil means the request says nothing, the model
+// then thinks if it does by default.
+func messagesReasoning(thinking *anthropicThinkingConfig, output *anthropicOutputConfig) *llm.ReasoningOptions {
+	var reasoning llm.ReasoningOptions
+	set := false
+	if thinking != nil {
+		switch thinking.Type {
+		case "enabled", "adaptive":
+			enabled := true
+			reasoning.Enabled = &enabled
+			if thinking.Type == "enabled" && thinking.BudgetTokens != nil {
+				budget := *thinking.BudgetTokens
+				reasoning.MaxTokens = &budget
+			}
+			set = true
+		case "disabled":
+			enabled := false
+			reasoning.Enabled = &enabled
+			set = true
+		}
+	}
+	if output != nil {
+		if effort, known := messagesEfforts[output.Effort]; known {
+			reasoning.Effort = &effort
+			set = true
+		}
+	}
+	if !set {
+		return nil
+	}
+	return &reasoning
 }
 
 // ConvertAnthropicMessagesJSON converts a JSON array of Anthropic Messages

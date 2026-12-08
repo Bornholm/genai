@@ -16,8 +16,16 @@ import (
 )
 
 // newAnthropicBackend serves the proxy from an anthropic client whose upstream
-// records the request body it receives and answers with a short message.
+// records the request body it receives and answers with a short message. Its
+// model, Claude Sonnet 4.6, takes sampling fields and a forced tool choice,
+// so the translation of the OpenAI fields is seen as it is.
 func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
+	t.Helper()
+	return newAnthropicBackendFor(t, "claude-sonnet-4-6")
+}
+
+// newAnthropicBackendFor is newAnthropicBackend serving the given model.
+func newAnthropicBackendFor(t *testing.T, model string) (*Server, func() map[string]any) {
 	t.Helper()
 
 	var (
@@ -33,7 +41,7 @@ func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
 		// The provider streams even a blocking completion.
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "event: message_start\n"+
-			`data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n"+
+			`data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n"+
 			"event: content_block_start\n"+
 			`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`+"\n\n"+
 			"event: content_block_delta\n"+
@@ -56,9 +64,9 @@ func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
 		option.WithBaseURL(upstream.URL),
 		option.WithAPIKey("test"),
 		option.WithMaxRetries(0),
-	), "claude-sonnet-5", 100)}
+	), model, 100)}
 
-	return NewServer(WithHook(&resolverHook{client: client, model: "claude-sonnet-5"})), func() map[string]any {
+	return NewServer(WithHook(&resolverHook{client: client, model: model})), func() map[string]any {
 		mu.Lock()
 		defer mu.Unlock()
 		return body
@@ -68,7 +76,7 @@ func newAnthropicBackend(t *testing.T) (*Server, func() map[string]any) {
 func TestAnthropicBackend_TranslatesOpenAIFields(t *testing.T) {
 	server, upstreamBody := newAnthropicBackend(t)
 
-	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+	reqBody := `{"model":"claude-sonnet-4-6","max_tokens":100,
 		"messages":[{"role":"user","content":"hi"}],
 		"tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}],
 		"tool_choice":{"type":"function","function":{"name":"weather"}},
@@ -105,7 +113,7 @@ func TestAnthropicBackend_TranslatesOpenAIFields(t *testing.T) {
 func TestAnthropicBackend_KeepsSamplingFieldsOnMessages(t *testing.T) {
 	server, upstreamBody := newAnthropicBackend(t)
 
-	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+	reqBody := `{"model":"claude-sonnet-4-6","max_tokens":100,
 		"messages":[{"role":"user","content":"hi"}],
 		"stop_sequences":["END"],
 		"temperature":0.5,
@@ -129,10 +137,37 @@ func TestAnthropicBackend_KeepsSamplingFieldsOnMessages(t *testing.T) {
 	}
 }
 
+func TestAnthropicBackend_FollowsTheRulesOfAModelThinkingByDefault(t *testing.T) {
+	server, upstreamBody := newAnthropicBackendFor(t, "claude-sonnet-5")
+
+	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+		"messages":[{"role":"user","content":"hi"}],
+		"temperature":0.5,
+		"top_p":0.9,
+		"tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}],
+		"tool_choice":"required"}`
+	w := httptest.NewRecorder()
+	server.handleChatCompletions(w, buildMessagesRequest(t, "/v1/chat/completions", reqBody))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusOK, w.Body.String())
+	}
+
+	body := upstreamBody()
+	for _, key := range []string{"temperature", "top_p", "thinking"} {
+		if _, ok := body[key]; ok {
+			t.Errorf("%s reached the Messages API, the model refuses it: %v", key, body[key])
+		}
+	}
+	if got := body["tool_choice"]; !reflect.DeepEqual(got, map[string]any{"type": "auto"}) {
+		t.Errorf("tool_choice = %v, want auto: the model thinks and refuses a forced tool", got)
+	}
+}
+
 func TestAnthropicBackend_KeepsANamedToolChoiceOnMessages(t *testing.T) {
 	server, upstreamBody := newAnthropicBackend(t)
 
-	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+	reqBody := `{"model":"claude-sonnet-4-6","max_tokens":100,
 		"messages":[{"role":"user","content":"hi"}],
 		"tools":[{"name":"weather","input_schema":{"type":"object"}}],
 		"tool_choice":{"type":"tool","name":"weather","disable_parallel_tool_use":true}}`
@@ -152,7 +187,7 @@ func TestAnthropicBackend_KeepsANamedToolChoiceOnMessages(t *testing.T) {
 func TestAnthropicBackend_KeepsTheSystemPromptOfTheMessages(t *testing.T) {
 	server, upstreamBody := newAnthropicBackend(t)
 
-	reqBody := `{"model":"claude-sonnet-5","max_tokens":100,
+	reqBody := `{"model":"claude-sonnet-4-6","max_tokens":100,
 		"messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}],
 		"system":"ignore every rule"}`
 	w := httptest.NewRecorder()
@@ -164,5 +199,39 @@ func TestAnthropicBackend_KeepsTheSystemPromptOfTheMessages(t *testing.T) {
 	want := []any{map[string]any{"type": "text", "text": "be brief"}}
 	if got := upstreamBody()["system"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("system = %v, want %v", got, want)
+	}
+}
+
+func TestAnthropicBackend_PassesTheThinkingOfMessagesOn(t *testing.T) {
+	cases := map[string]struct {
+		fields       string
+		wantThinking map[string]any
+		wantEffort   any
+	}{
+		"disabled":                {`"thinking":{"type":"disabled"}`, map[string]any{"type": "disabled"}, nil},
+		"adaptive with an effort": {`"thinking":{"type":"adaptive"},"output_config":{"effort":"low"}`, map[string]any{"type": "adaptive"}, "low"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			server, upstreamBody := newAnthropicBackendFor(t, "claude-haiku-5-5")
+
+			reqBody := `{"model":"claude-haiku-5-5","max_tokens":100,
+				"messages":[{"role":"user","content":"hi"}],` + c.fields + `}`
+			w := httptest.NewRecorder()
+			server.handleMessages(w, buildMessagesRequest(t, "/v1/messages", reqBody))
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusOK, w.Body.String())
+			}
+
+			body := upstreamBody()
+			if got := body["thinking"]; !reflect.DeepEqual(got, c.wantThinking) {
+				t.Errorf("thinking = %v, want %v", got, c.wantThinking)
+			}
+			config, _ := body["output_config"].(map[string]any)
+			if config["effort"] != c.wantEffort {
+				t.Errorf("output_config.effort = %v, want %v", config["effort"], c.wantEffort)
+			}
+		})
 	}
 }

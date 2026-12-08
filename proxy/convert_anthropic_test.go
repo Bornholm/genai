@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -314,6 +315,52 @@ func TestParseMessagesRequest_Thinking(t *testing.T) {
 	if compiled.Reasoning.Enabled == nil || !*compiled.Reasoning.Enabled {
 		t.Errorf("reasoning enabled = %v, want true", compiled.Reasoning.Enabled)
 	}
+}
+
+func TestParseMessagesRequest_ThinkingTypesAndEffort(t *testing.T) {
+	enabled, disabled := true, false
+	low, xhigh := llm.ReasoningEffortLow, llm.ReasoningEffortXHigh
+	cases := map[string]struct {
+		fields string
+		want   *llm.ReasoningOptions
+	}{
+		"disabled":                {`"thinking": {"type": "disabled"}`, &llm.ReasoningOptions{Enabled: &disabled}},
+		"adaptive":                {`"thinking": {"type": "adaptive"}`, &llm.ReasoningOptions{Enabled: &enabled}},
+		"enabled without budget":  {`"thinking": {"type": "enabled"}`, &llm.ReasoningOptions{Enabled: &enabled}},
+		"adaptive with an effort": {`"thinking": {"type": "adaptive"}, "output_config": {"effort": "xhigh"}`, &llm.ReasoningOptions{Enabled: &enabled, Effort: &xhigh}},
+		"effort alone":            {`"output_config": {"effort": "low"}`, &llm.ReasoningOptions{Effort: &low}},
+		"max effort alone":        {`"output_config": {"effort": "max"}`, nil},
+		"nothing":                 {`"temperature": 0.5`, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			body := json.RawMessage(`{"model": "m", "max_tokens": 100, ` + c.fields + `, "messages": [{"role": "user", "content": "Hi"}]}`)
+			_, _, opts, err := ParseMessagesRequest(body)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got := llm.NewChatCompletionOptions(opts...).Reasoning; !reflect.DeepEqual(got, c.want) {
+				t.Errorf("reasoning = %s, want %s", describeReasoning(got), describeReasoning(c.want))
+			}
+		})
+	}
+}
+
+func describeReasoning(r *llm.ReasoningOptions) string {
+	if r == nil {
+		return "nil"
+	}
+	out := "{"
+	if r.Enabled != nil {
+		out += fmt.Sprintf("Enabled:%v ", *r.Enabled)
+	}
+	if r.Effort != nil {
+		out += fmt.Sprintf("Effort:%v ", *r.Effort)
+	}
+	if r.MaxTokens != nil {
+		out += fmt.Sprintf("MaxTokens:%v", *r.MaxTokens)
+	}
+	return out + "}"
 }
 
 func TestParseMessagesRequest_NamedToolChoiceTravelsInTheOpenAIForm(t *testing.T) {

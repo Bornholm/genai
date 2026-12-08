@@ -70,7 +70,9 @@ const maxUserIDLength = 256
 // messagesAPIFields) and drops the rest. Each field dropped, in whole or in
 // part, is logged at debug level. It runs after the typed options, whose rules
 // it follows: thinking is whether buildParams enabled it, unless a forwarded
-// thinking field says otherwise.
+// thinking field says otherwise, and traits what the model refuses (see
+// modelTraits): temperature, top_p and top_k whatever thinking does, and,
+// for some, thinking.type disabled.
 //
 //   - stop becomes stop_sequences.
 //   - user becomes metadata.user_id, as a fingerprint: the API asks for an
@@ -81,11 +83,16 @@ const maxUserIDLength = 256
 //   - thinking, forwarded as it is, turns the rules below on or off. When it
 //     enables thinking, the temperature, set by an option or forwarded, is
 //     dropped and a forced tool choice falls back to auto, as with an
-//     option enabling it.
+//     option enabling it. One disabling thinking on a model that cannot turn
+//     it off is dropped for output_config.effort low, as the typed option
+//     does, and thinking stays on. One enabling it with a budget on a
+//     model that refuses budget_tokens becomes adaptive thinking, the
+//     budget dropped, as the typed option does with MaxTokens.
 //   - temperature is capped at maxTemperature, the OpenAI range going up to
-//     2, and dropped under thinking, as the typed option is.
-//   - top_p is kept unless thinking is on, where the API restricts it, as the
-//     temperature is. A model refusing it next to a temperature answers 400:
+//     2, and dropped under thinking or on a model refusing sampling, as the
+//     typed option is.
+//   - top_p is kept unless thinking is on, where the API restricts it, or the
+//     model refuses sampling, as the temperature is. A model refusing it next to a temperature answers 400:
 //     the caller sent both.
 //   - the object form of tool_choice sets the tool choice: OpenAI's, which
 //     names a function, or the Messages API's own. A named tool must be one
@@ -96,13 +103,14 @@ const maxUserIDLength = 256
 //   - the string form of tool_choice is dropped: the proxy maps it to
 //     llm.ToolChoice, the option a library caller sets instead.
 //   - top_k, an Anthropic field, is forwarded when it is a whole number,
-//     unless thinking is on, where the API refuses it.
+//     unless thinking is on or the model refuses sampling, where the API
+//     refuses it.
 //   - a native field and its OpenAI counterpart, stop_sequences and stop for
 //     instance, are both read; the native one, forwarded last, wins.
 //   - metadata and service_tier exist on both APIs with different values.
 //     Only metadata.user_id is kept, OpenAI's other tags dropped, and
 //     service_tier only with a value the Messages API accepts.
-func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewParams, extra map[string]any, thinking bool) {
+func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewParams, extra map[string]any, thinking bool, traits modelTraits) {
 	if len(extra) == 0 {
 		return
 	}
@@ -112,7 +120,19 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 	drop := func(key string) { dropped = append(dropped, key) }
 	var user, metadataUserID string
 
-	if on, set := forwardedThinking(extra["thinking"]); set && on != thinking {
+	refusesSampling := traits.refusesSampling
+
+	// A model that cannot turn thinking off refuses thinking.type disabled:
+	// it gets the lowest effort instead, as the typed option has it, and
+	// thinking stays on.
+	on, set := forwardedThinking(extra["thinking"])
+	lowestEffortInstead := set && !on && traits.style == thinkingAlwaysOn
+	if lowestEffortInstead {
+		params.OutputConfig.Effort = anthropicsdk.OutputConfigEffortLow
+		on = true
+	}
+
+	if set && on != thinking {
 		thinking = on
 		if thinking {
 			if params.Temperature.Valid() {
@@ -160,7 +180,7 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 		case "top_k":
 			topK, ok := asFloat(value)
 			// The upper bound keeps the int64 conversion defined.
-			if !ok || topK < 0 || topK > math.MaxInt32 || topK != math.Trunc(topK) || thinking {
+			if !ok || topK < 0 || topK > math.MaxInt32 || topK != math.Trunc(topK) || thinking || refusesSampling {
 				drop(key)
 				continue
 			}
@@ -168,7 +188,7 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 
 		case "top_p":
 			topP, ok := asFloat(value)
-			if !ok || thinking {
+			if !ok || thinking || refusesSampling {
 				drop(key)
 				continue
 			}
@@ -182,6 +202,21 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 				drop(key)
 			}
 
+		case "thinking":
+			if lowestEffortInstead {
+				drop(key)
+				continue
+			}
+			if traits.style != thinkingBudget {
+				if adaptive, budget, ok := adaptiveThinking(value); ok {
+					if budget {
+						drop("thinking.budget_tokens")
+					}
+					value = adaptive
+				}
+			}
+			remaining[key] = value
+
 		case "tool_choice", "parallel_tool_calls":
 			// Applied below, once the tool choice they refine is known.
 
@@ -190,7 +225,7 @@ func configureExtraFields(ctx context.Context, params *anthropicsdk.MessageNewPa
 			// default once thinking is on, and stops at maxTemperature where
 			// the OpenAI range goes up to 2.
 			temperature, ok := asFloat(value)
-			if !ok || thinking {
+			if !ok || thinking || refusesSampling {
 				drop(key)
 				continue
 			}
@@ -300,6 +335,30 @@ func forwardedThinking(value any) (on, set bool) {
 		return false, true
 	}
 	return false, false
+}
+
+// adaptiveThinking rewrites a forwarded thinking of type enabled as the
+// adaptive thinking a model refusing budget_tokens takes, keeping the fields
+// besides type and budget_tokens, display for instance. It reports whether
+// the value had a budget to drop and whether it rewrote it: thinking of
+// another type, or not an object, is left alone.
+func adaptiveThinking(value any) (adaptive map[string]any, budget, ok bool) {
+	config, isObject := value.(map[string]any)
+	if !isObject || config["type"] != "enabled" {
+		return nil, false, false
+	}
+	adaptive = make(map[string]any, len(config))
+	for key, field := range config {
+		switch key {
+		case "type":
+		case "budget_tokens":
+			budget = true
+		default:
+			adaptive[key] = field
+		}
+	}
+	adaptive["type"] = "adaptive"
+	return adaptive, budget, true
 }
 
 // unforceToolChoice turns a tool choice forcing a tool into auto, the one
