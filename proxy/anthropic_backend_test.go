@@ -201,3 +201,37 @@ func TestAnthropicBackend_KeepsTheSystemPromptOfTheMessages(t *testing.T) {
 		t.Errorf("system = %v, want %v", got, want)
 	}
 }
+
+func TestAnthropicBackend_PassesTheThinkingOfMessagesOn(t *testing.T) {
+	cases := map[string]struct {
+		fields       string
+		wantThinking map[string]any
+		wantEffort   any
+	}{
+		"disabled":                {`"thinking":{"type":"disabled"}`, map[string]any{"type": "disabled"}, nil},
+		"adaptive with an effort": {`"thinking":{"type":"adaptive"},"output_config":{"effort":"low"}`, map[string]any{"type": "adaptive"}, "low"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			server, upstreamBody := newAnthropicBackendFor(t, "claude-haiku-5-5")
+
+			reqBody := `{"model":"claude-haiku-5-5","max_tokens":100,
+				"messages":[{"role":"user","content":"hi"}],` + c.fields + `}`
+			w := httptest.NewRecorder()
+			server.handleMessages(w, buildMessagesRequest(t, "/v1/messages", reqBody))
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusOK, w.Body.String())
+			}
+
+			body := upstreamBody()
+			if got := body["thinking"]; !reflect.DeepEqual(got, c.wantThinking) {
+				t.Errorf("thinking = %v, want %v", got, c.wantThinking)
+			}
+			config, _ := body["output_config"].(map[string]any)
+			if config["effort"] != c.wantEffort {
+				t.Errorf("output_config.effort = %v, want %v", config["effort"], c.wantEffort)
+			}
+		})
+	}
+}
