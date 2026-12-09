@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/bornholm/genai/llm"
@@ -1088,5 +1089,48 @@ func TestParseMessagesRequest_ToolResultUntypedTextIsKept(t *testing.T) {
 
 	if got := messages[len(messages)-1].Content(); got != "an excerpt" {
 		t.Errorf("tool result = %q, want the text of the untyped block", got)
+	}
+}
+
+func TestParseMessagesRequest_OutputFormat(t *testing.T) {
+	schema := map[string]any{"type": "object", "properties": map[string]any{"ranking": map[string]any{"type": "array"}}, "required": []any{"ranking"}, "additionalProperties": false}
+	cases := map[string]string{
+		"output_config.format":      `"output_config": {"format": {"type": "json_schema", "schema": SCHEMA}}`,
+		"beside an effort":          `"output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}}`,
+		"output_format of the beta": `"output_format": {"type": "json_schema", "schema": SCHEMA}`,
+		"output_config.format wins": `"output_format": {"type": "json_schema", "schema": {"type": "string"}}, "output_config": {"format": {"type": "json_schema", "schema": SCHEMA}}`,
+	}
+	raw, _ := json.Marshal(schema)
+	for name, fields := range cases {
+		t.Run(name, func(t *testing.T) {
+			fields = strings.ReplaceAll(fields, "SCHEMA", string(raw))
+			body := json.RawMessage(`{"model": "m", "max_tokens": 100, ` + fields + `, "messages": [{"role": "user", "content": "Hi"}]}`)
+			_, _, opts, err := ParseMessagesRequest(body)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			compiled := llm.NewChatCompletionOptions(opts...)
+			if compiled.ResponseFormat != llm.ResponseFormatJSON || compiled.ResponseSchema == nil {
+				t.Fatalf("response format = %q, schema = %v, want json with a schema", compiled.ResponseFormat, compiled.ResponseSchema)
+			}
+			if got := compiled.ResponseSchema.Schema(); !reflect.DeepEqual(got, schema) {
+				t.Errorf("schema = %v, want %v", got, schema)
+			}
+			if compiled.ResponseSchema.Name() != "response" || llm.IsStrictResponseSchema(compiled.ResponseSchema) {
+				t.Errorf("name = %q, strict = %v, want response, not strict", compiled.ResponseSchema.Name(), llm.IsStrictResponseSchema(compiled.ResponseSchema))
+			}
+		})
+	}
+
+	for name, fields := range map[string]string{
+		"unknown type":   `"output_config": {"format": {"type": "xml"}}`,
+		"missing schema": `"output_config": {"format": {"type": "json_schema"}}`,
+	} {
+		t.Run(name+" is refused", func(t *testing.T) {
+			body := json.RawMessage(`{"model": "m", "max_tokens": 100, ` + fields + `, "messages": [{"role": "user", "content": "Hi"}]}`)
+			if _, _, _, err := ParseMessagesRequest(body); err == nil {
+				t.Error("want an error")
+			}
+		})
 	}
 }
