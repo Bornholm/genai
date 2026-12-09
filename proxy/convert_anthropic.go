@@ -124,6 +124,10 @@ func declaresAnthropicTool(tools []anthropicTool, name string) bool {
 // does (type ephemeral, ttl 5m or 1h, at most four breakpoints), so a request
 // with an invalid hint fails with a 400 invalid_request_error rather than
 // having it silently dropped.
+//
+// It runs before the handler decides to relay a streaming request, so what it
+// refuses is refused on every path: only what the Messages API refuses too,
+// such as a json_schema output format without an object schema.
 func ParseMessagesRequest(body json.RawMessage) (model string, stream bool, opts []llm.ChatCompletionOptionFunc, err error) {
 	var req anthropicMessagesRequest
 	if err = json.Unmarshal(body, &req); err != nil {
@@ -227,7 +231,9 @@ func ParseMessagesRequest(body json.RawMessage) (model string, stream bool, opts
 		if err != nil {
 			return "", false, nil, err
 		}
-		opts = append(opts, llm.WithJSONResponse(schema))
+		if schema != nil {
+			opts = append(opts, llm.WithJSONResponse(schema))
+		}
 	}
 
 	return model, stream, opts, nil
@@ -238,14 +244,21 @@ func ParseMessagesRequest(body json.RawMessage) (model string, stream bool, opts
 // response schema is not strict all the same, so that a schema the Messages
 // API accepts, with optional properties for instance, is not refused by an
 // OpenAI backend, which asks more of a strict one.
+//
+// A json_schema without an object schema is refused, as the Messages API
+// would. Another type is left to the backend: it returns no schema, so the
+// converted request goes without a format, and a streaming request relayed to
+// a backend speaking the Messages API keeps it as sent.
 func messagesResponseSchema(format *anthropicOutputFormat) (llm.ResponseSchema, error) {
 	if format.Type != "json_schema" {
-		return nil, errors.Errorf("unsupported output format type %q, want json_schema", format.Type)
+		slog.Debug("ignoring unsupported anthropic output format", slog.String("type", format.Type))
+		return nil, nil
 	}
-	if format.Schema == nil {
-		return nil, errors.New("output format schema is required when type is json_schema")
+	schema, ok := format.Schema.(map[string]any)
+	if !ok {
+		return nil, errors.New("output format schema must be a JSON object when type is json_schema")
 	}
-	return llm.NewResponseSchema(messagesResponseSchemaName, "", format.Schema).WithStrict(false), nil
+	return llm.NewResponseSchema(messagesResponseSchemaName, "", schema).WithStrict(false), nil
 }
 
 // messagesReasoning reads the reasoning options of a Messages request:

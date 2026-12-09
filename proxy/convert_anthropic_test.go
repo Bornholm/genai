@@ -1122,9 +1122,22 @@ func TestParseMessagesRequest_OutputFormat(t *testing.T) {
 		})
 	}
 
+	t.Run("an unknown type is left to the backend", func(t *testing.T) {
+		body := json.RawMessage(`{"model": "m", "max_tokens": 100, "output_config": {"format": {"type": "xml"}}, "messages": [{"role": "user", "content": "Hi"}]}`)
+		_, _, opts, err := ParseMessagesRequest(body)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if compiled := llm.NewChatCompletionOptions(opts...); compiled.ResponseSchema != nil || compiled.ResponseFormat == llm.ResponseFormatJSON {
+			t.Errorf("response format = %q, schema = %v, want none", compiled.ResponseFormat, compiled.ResponseSchema)
+		}
+	})
+
 	for name, fields := range map[string]string{
-		"unknown type":   `"output_config": {"format": {"type": "xml"}}`,
-		"missing schema": `"output_config": {"format": {"type": "json_schema"}}`,
+		"missing schema":              `"output_config": {"format": {"type": "json_schema"}}`,
+		"schema not an object":        `"output_config": {"format": {"type": "json_schema", "schema": true}}`,
+		"missing schema of the beta":  `"output_format": {"type": "json_schema"}`,
+		"schema of the beta an array": `"output_format": {"type": "json_schema", "schema": []}`,
 	} {
 		t.Run(name+" is refused", func(t *testing.T) {
 			body := json.RawMessage(`{"model": "m", "max_tokens": 100, ` + fields + `, "messages": [{"role": "user", "content": "Hi"}]}`)
