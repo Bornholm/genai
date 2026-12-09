@@ -240,3 +240,23 @@ func TestHandleMessages_InvalidCacheControlIsBadRequest(t *testing.T) {
 		t.Errorf("error = %v, want type invalid_request_error", resp["error"])
 	}
 }
+
+func TestHandleMessages_OutputFormatWithoutAnObjectSchemaIsBadRequest(t *testing.T) {
+	server := NewServer()
+	w := httptest.NewRecorder()
+	body := `{"model":"m","max_tokens":100,"stream":true,
+		"output_config":{"format":{"type":"json_schema","schema":true}},
+		"messages":[{"role":"user","content":"hi"}]}`
+	server.handleMessages(w, buildMessagesRequest(t, "/v1/messages", body))
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusBadRequest, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("could not decode response: %v", err)
+	}
+	if errObj, _ := resp["error"].(map[string]any); errObj["type"] != "invalid_request_error" {
+		t.Errorf("error = %v, want an invalid_request_error", resp["error"])
+	}
+}

@@ -28,13 +28,27 @@ type anthropicMessagesRequest struct {
 	Stream        bool                     `json:"stream,omitempty"`
 	Thinking      *anthropicThinkingConfig `json:"thinking,omitempty"`
 	OutputConfig  *anthropicOutputConfig   `json:"output_config,omitempty"`
+	// OutputFormat is the top-level field of the structured outputs beta,
+	// which output_config.format replaced.
+	OutputFormat *anthropicOutputFormat `json:"output_format,omitempty"`
 }
 
-// anthropicOutputConfig is the part of output_config the proxy reads: the
-// effort of an adaptive thinking model.
+// anthropicOutputConfig is output_config: the effort of an adaptive thinking
+// model and the format of a structured output.
 type anthropicOutputConfig struct {
-	Effort string `json:"effort,omitempty"` // "low" | "medium" | "high" | "xhigh" | "max"
+	Effort string                 `json:"effort,omitempty"` // "low" | "medium" | "high" | "xhigh" | "max"
+	Format *anthropicOutputFormat `json:"format,omitempty"`
 }
+
+// anthropicOutputFormat is the format of a structured output.
+type anthropicOutputFormat struct {
+	Type   string `json:"type"` // "json_schema"
+	Schema any    `json:"schema,omitempty"`
+}
+
+// messagesResponseSchemaName names the response schema of a Messages request,
+// which has none: OpenAI requires one, of letters, digits, _ and -.
+const messagesResponseSchemaName = "response"
 
 // messagesEfforts maps output_config.effort to the reasoning effort the
 // providers take. max has no counterpart and is left out: the model's
@@ -110,6 +124,10 @@ func declaresAnthropicTool(tools []anthropicTool, name string) bool {
 // does (type ephemeral, ttl 5m or 1h, at most four breakpoints), so a request
 // with an invalid hint fails with a 400 invalid_request_error rather than
 // having it silently dropped.
+//
+// It runs before the handler decides to relay a streaming request, so what it
+// refuses is refused on every path: only what the Messages API refuses too,
+// such as a json_schema output format without an object schema.
 func ParseMessagesRequest(body json.RawMessage) (model string, stream bool, opts []llm.ChatCompletionOptionFunc, err error) {
 	var req anthropicMessagesRequest
 	if err = json.Unmarshal(body, &req); err != nil {
@@ -204,7 +222,43 @@ func ParseMessagesRequest(body json.RawMessage) (model string, stream bool, opts
 		opts = append(opts, llm.WithReasoning(reasoning))
 	}
 
+	format := req.OutputFormat
+	if req.OutputConfig != nil && req.OutputConfig.Format != nil {
+		format = req.OutputConfig.Format
+	}
+	if format != nil {
+		schema, err := messagesResponseSchema(format)
+		if err != nil {
+			return "", false, nil, err
+		}
+		if schema != nil {
+			opts = append(opts, llm.WithJSONResponse(schema))
+		}
+	}
+
 	return model, stream, opts, nil
+}
+
+// messagesResponseSchema reads the format of a structured output. The
+// Messages API knows json_schema only, and it decodes under the schema: the
+// response schema is not strict all the same, so that a schema the Messages
+// API accepts, with optional properties for instance, is not refused by an
+// OpenAI backend, which asks more of a strict one.
+//
+// A json_schema without an object schema is refused, as the Messages API
+// would. Another type is left to the backend: it returns no schema, so the
+// converted request goes without a format, and a streaming request relayed to
+// a backend speaking the Messages API keeps it as sent.
+func messagesResponseSchema(format *anthropicOutputFormat) (llm.ResponseSchema, error) {
+	if format.Type != "json_schema" {
+		slog.Debug("ignoring unsupported anthropic output format", slog.String("type", format.Type))
+		return nil, nil
+	}
+	schema, ok := format.Schema.(map[string]any)
+	if !ok {
+		return nil, errors.New("output format schema must be a JSON object when type is json_schema")
+	}
+	return llm.NewResponseSchema(messagesResponseSchemaName, "", schema).WithStrict(false), nil
 }
 
 // messagesReasoning reads the reasoning options of a Messages request:
