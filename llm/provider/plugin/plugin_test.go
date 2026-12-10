@@ -17,8 +17,12 @@ import (
 	"github.com/bornholm/genai/llm/retry"
 )
 
-// testPluginPath is the binary built by TestMain from plugin/sdk/internal/testplugin.
+// testPluginPath is the binary built by TestMain from plugin/testplugins/testplugin.
 var testPluginPath string
+
+// chatOnlyPluginPath is the binary built by TestMain from
+// plugin/testplugins/chatonlyplugin, a plugin that predates transcription.
+var chatOnlyPluginPath string
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "genai-plugin-test-*")
@@ -27,11 +31,15 @@ func TestMain(m *testing.M) {
 	}
 	testPluginPath = filepath.Join(dir, protocol.BinaryPrefix+"test")
 
-	build := exec.Command("go", "build", "-o", testPluginPath, "./testplugin")
-	build.Dir = filepath.Join("..", "..", "..", "plugin", "testplugins")
-	build.Stderr = os.Stderr
-	if err := build.Run(); err != nil {
-		panic("could not build test plugin: " + err.Error())
+	chatOnlyPluginPath = filepath.Join(dir, protocol.BinaryPrefix+"chatonly")
+
+	for binary, pkg := range map[string]string{testPluginPath: "./testplugin", chatOnlyPluginPath: "./chatonlyplugin"} {
+		build := exec.Command("go", "build", "-o", binary, pkg)
+		build.Dir = filepath.Join("..", "..", "..", "plugin", "testplugins")
+		build.Stderr = os.Stderr
+		if err := build.Run(); err != nil {
+			panic("could not build " + pkg + ": " + err.Error())
+		}
 	}
 
 	SetSearchDir(dir)

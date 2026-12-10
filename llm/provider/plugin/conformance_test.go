@@ -44,6 +44,7 @@ func TestConformance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not configure chat client: %+v", err)
 	}
+	defer chat.Process().Kill()
 	embeddings, err := NewEmbeddingsClient(ctx, binary, map[string]string{"API_KEY": apiKey, "MODEL": embeddingModel})
 	if err != nil {
 		t.Fatalf("could not configure embeddings client: %+v", err)
@@ -52,7 +53,7 @@ func TestConformance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not configure transcription client: %+v", err)
 	}
-	defer chat.Process().Kill()
+	defer transcription.Close()
 
 	conformance.New(provider.NewClient(chat, embeddings, transcription),
 		conformance.WithFeatures(

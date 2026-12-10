@@ -17,13 +17,13 @@ const PluginName = "provider"
 
 // ProtocolVersion is bumped on every incompatible change to provider.proto.
 // A mismatch between host and plugin surfaces as a handshake error rather
-// than as opaque gRPC failures.
+// than as opaque gRPC failures. A new service with its own capability is
+// additive and keeps the version: an older plugin does not list the
+// capability, and an older host never asks for it.
 const ProtocolVersion = 1
 
 // ProtoChecksum is the SHA-256 of provider.proto at the time ProtocolVersion
-// was last reviewed. Adding the Transcription service and its capability
-// was additive and kept version 1: an older plugin does not list the
-// capability, and an older host never asks for it. A test compares it to the file: editing the proto means
+// was last reviewed. A test compares it to the file: editing the proto means
 // updating this constant, and deciding whether the change is compatible.
 const ProtoChecksum = "8e0fb5b0a967c11cd5e79af48f5d3f62ed709c9497ba015e71459d013919f66d"
 

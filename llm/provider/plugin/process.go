@@ -148,8 +148,8 @@ func pathLock(path string) chan struct{} {
 
 // Start returns the running process for a binary, starting it on first use
 // or after it exited. Clients are normally obtained through
-// NewChatCompletionClient and NewEmbeddingsClient; Start is for inspecting a
-// plugin (Info) directly.
+// NewChatCompletionClient, NewEmbeddingsClient and NewTranscriptionClient;
+// Start is for inspecting a plugin (Info) directly.
 func Start(ctx context.Context, path string) (*Process, error) {
 	return acquire(ctx, path)
 }

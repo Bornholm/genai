@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bornholm/genai/llm"
 	"github.com/bornholm/genai/llm/provider"
@@ -119,13 +120,89 @@ func TestTranscriptionCloseReleasesClient(t *testing.T) {
 }
 
 func TestTranscriptionSurvivesPluginDeath(t *testing.T) {
-	client := newTestTranscriptionClient(t, nil)
-	client.Process().Kill()
+	client := newTestTranscriptionClient(t, map[string]string{"MODEL": "phoenix"})
+	first := client.Process()
 
-	// The call that sees the dead process fails; the next one reconfigures.
-	_, _ = client.Transcription(context.Background(), wavHeader)
-	if _, err := client.Transcription(context.Background(), wavHeader); err != nil {
+	first.Kill()
+	// Killing is asynchronous on the go-plugin side; wait for it to notice,
+	// so that the call below is the one that finds the process dead.
+	deadline := time.Now().Add(5 * time.Second)
+	for !first.Exited() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !first.Exited() {
+		t.Fatal("process did not exit")
+	}
+
+	res, err := client.Transcription(context.Background(), wavHeader)
+	if err != nil {
 		t.Fatalf("expected the client to reconfigure on a fresh process, got %+v", err)
+	}
+	if !strings.HasPrefix(res.Text(), "transcript(phoenix):") {
+		t.Errorf("options were not reapplied: %q", res.Text())
+	}
+	if client.Process() == first {
+		t.Error("expected a new process")
+	}
+}
+
+// An older plugin does not list the transcription capability: the host
+// refuses it when configuring, before any call.
+func TestTranscriptionUnsupportedByPlugin(t *testing.T) {
+	_, err := NewTranscriptionClient(context.Background(), chatOnlyPluginPath, nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), `plugin "chatonly" does not support CAPABILITY_TRANSCRIPTION`) {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+	// The same plugin still serves what it lists.
+	chat, err := NewChatCompletionClient(context.Background(), chatOnlyPluginPath, nil)
+	if err != nil {
+		t.Fatalf("could not configure chat client: %+v", err)
+	}
+	defer chat.Close()
+	res, err := chat.ChatCompletion(context.Background(), llm.WithMessages(llm.NewMessage(llm.RoleUser, "hi")))
+	if err != nil {
+		t.Fatalf("unexpected error: %+v", err)
+	}
+	if res.Message().Content() != "chat only" {
+		t.Errorf("unexpected response: %q", res.Message().Content())
+	}
+}
+
+// Through the registry, the fallback claims the name for transcription, and
+// provider.Create fails on the missing capability.
+func TestTranscriptionUnsupportedByPluginFromRegistry(t *testing.T) {
+	_, err := provider.Create(context.Background(),
+		provider.WithChatCompletion(provider.Name("chatonly"), NewOptions("chatonly", nil)),
+		provider.WithTranscription(provider.Name("chatonly"), NewOptions("chatonly", nil)),
+	)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "does not support CAPABILITY_TRANSCRIPTION") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// A usage that is a nil pointer inside a non-nil interface panics in the
+// plugin when encoded. The SDK recovers the panic: the call fails, and the
+// process, shared with other clients, survives.
+func TestTranscriptionTypedNilUsageDoesNotKillPlugin(t *testing.T) {
+	client := newTestTranscriptionClient(t, map[string]string{"TYPED_NIL_USAGE": "true"})
+	first := client.Process()
+
+	_, err := client.Transcription(context.Background(), wavHeader)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "provider panicked") {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if first.Exited() || client.Process() != first {
+		t.Error("expected the plugin process to survive the panic")
 	}
 }
 

@@ -6,16 +6,22 @@ import (
 )
 
 // TranscriptionRequestToProto converts the audio and its options. The format
-// travels as given: an empty one is left to the plugin to detect.
+// travels as given: an empty one is left to the plugin to detect. The
+// temperature is copied, so that the message holds no reference into the
+// caller's options; nil stays unset and 0 stays explicit.
 func TranscriptionRequestToProto(clientID string, audio []byte, opts *llm.TranscriptionOptions) *pluginv1.TranscriptionRequest {
-	return &pluginv1.TranscriptionRequest{
-		ClientId:    clientID,
-		Audio:       audio,
-		Format:      string(opts.Format),
-		Language:    opts.Language,
-		Prompt:      opts.Prompt,
-		Temperature: opts.Temperature,
+	encoded := &pluginv1.TranscriptionRequest{
+		ClientId: clientID,
+		Audio:    audio,
+		Format:   string(opts.Format),
+		Language: opts.Language,
+		Prompt:   opts.Prompt,
 	}
+	if opts.Temperature != nil {
+		temperature := *opts.Temperature
+		encoded.Temperature = &temperature
+	}
+	return encoded
 }
 
 // TranscriptionOptionsFromProto rebuilds the option funcs of a request. Only

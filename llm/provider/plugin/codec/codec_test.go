@@ -515,3 +515,15 @@ func TestTranscriptionRoundTrip(t *testing.T) {
 		t.Error("a nil usage should stay nil")
 	}
 }
+
+func TestTranscriptionRequestCopiesTemperature(t *testing.T) {
+	opts := llm.NewTranscriptionOptions(llm.WithTranscriptionTemperature(0.3))
+	req := TranscriptionRequestToProto("7", nil, opts)
+	if req.Temperature == opts.Temperature {
+		t.Fatal("the request shares the caller's temperature pointer")
+	}
+	*opts.Temperature = 0.9
+	if req.GetTemperature() != 0.3 {
+		t.Errorf("the request follows the caller's options: %v", req.GetTemperature())
+	}
+}
