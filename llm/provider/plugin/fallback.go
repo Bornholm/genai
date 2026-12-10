@@ -172,38 +172,40 @@ func fallback(capability provider.Capability, name provider.Name) (*provider.Fal
 		return &Options{Name: name}
 	}
 
+	// entry builds the fallback entry of one capability from the function
+	// that starts the plugin client.
+	entry := func(create func(ctx context.Context, path string, options map[string]string) (any, error)) *provider.FallbackEntry {
+		return &provider.FallbackEntry{
+			NewOptions: newOptions,
+			CreateClient: func(ctx context.Context, opts any) (any, error) {
+				o, err := pluginOptions(name, opts)
+				if err != nil {
+					return nil, errors.WithStack(err)
+				}
+				path, err := o.path()
+				if err != nil {
+					return nil, errors.WithStack(err)
+				}
+				return create(ctx, path, o.forwarded())
+			},
+		}
+	}
+
 	switch capability {
 	case provider.CapabilityChatCompletion:
-		return &provider.FallbackEntry{
-			NewOptions: newOptions,
-			CreateClient: func(ctx context.Context, opts any) (any, error) {
-				o, err := pluginOptions(name, opts)
-				if err != nil {
-					return nil, errors.WithStack(err)
-				}
-				path, err := o.path()
-				if err != nil {
-					return nil, errors.WithStack(err)
-				}
-				return NewChatCompletionClient(ctx, path, o.forwarded())
-			},
-		}, true
+		return entry(func(ctx context.Context, path string, options map[string]string) (any, error) {
+			return NewChatCompletionClient(ctx, path, options)
+		}), true
 
 	case provider.CapabilityEmbeddings:
-		return &provider.FallbackEntry{
-			NewOptions: newOptions,
-			CreateClient: func(ctx context.Context, opts any) (any, error) {
-				o, err := pluginOptions(name, opts)
-				if err != nil {
-					return nil, errors.WithStack(err)
-				}
-				path, err := o.path()
-				if err != nil {
-					return nil, errors.WithStack(err)
-				}
-				return NewEmbeddingsClient(ctx, path, o.forwarded())
-			},
-		}, true
+		return entry(func(ctx context.Context, path string, options map[string]string) (any, error) {
+			return NewEmbeddingsClient(ctx, path, options)
+		}), true
+
+	case provider.CapabilityImageGeneration:
+		return entry(func(ctx context.Context, path string, options map[string]string) (any, error) {
+			return NewImageGenerationClient(ctx, path, options)
+		}), true
 
 	default:
 		return nil, false

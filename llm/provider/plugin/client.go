@@ -413,3 +413,48 @@ func (c *EmbeddingsClient) Embeddings(ctx context.Context, inputs []string, func
 	}
 	return decoded, nil
 }
+
+// ImageGenerationClient talks to a configured image generation client inside
+// a plugin process. The call is unary: a response whose images exceed
+// protocol.MaxMessageSize fails with codec.ErrMessageTooLarge.
+type ImageGenerationClient struct {
+	session *session
+}
+
+var _ llm.ImageGenerationClient = &ImageGenerationClient{}
+
+// NewImageGenerationClient starts (or reuses) the plugin at path and
+// configures an image generation client with the given options.
+func NewImageGenerationClient(ctx context.Context, path string, options map[string]string) (*ImageGenerationClient, error) {
+	s, err := newSession(ctx, path, pluginv1.Capability_CAPABILITY_IMAGE_GENERATION, options)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return &ImageGenerationClient{session: s}, nil
+}
+
+// Process returns the plugin process currently serving the client.
+func (c *ImageGenerationClient) Process() *Process { return c.session.process() }
+
+// Close releases the client on the plugin side.
+func (c *ImageGenerationClient) Close() error {
+	return c.session.close(context.Background())
+}
+
+// ImageGeneration implements llm.ImageGenerationClient.
+func (c *ImageGenerationClient) ImageGeneration(ctx context.Context, prompt string, funcs ...llm.ImageGenerationOptionFunc) (llm.ImageGenerationResponse, error) {
+	opts := llm.NewImageGenerationOptions(funcs...)
+	var decoded llm.ImageGenerationResponse
+	err := c.session.call(ctx, func(proc *Process, clientID string) error {
+		res, err := proc.clients.ImageGeneration.ImageGeneration(ctx, codec.ImageGenerationRequestToProto(clientID, prompt, opts))
+		if err != nil {
+			return codec.ErrorFromStatus(err)
+		}
+		decoded = codec.ImageGenerationResponseFromProto(res)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return decoded, nil
+}
