@@ -198,10 +198,24 @@ func TestTranscriptionTypedNilUsageDoesNotKillPlugin(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
+	// Only the SDK's recovery produces this message: a crashed process would
+	// surface as llm.ErrUnavailable.
 	if !strings.Contains(err.Error(), "provider panicked") {
 		t.Errorf("unexpected error: %v", err)
 	}
-	if first.Exited() || client.Process() != first {
+
+	// A crash is noticed asynchronously, so checking Exited right away would
+	// prove nothing. Another client must still be served by the same process.
+	other := newTestTranscriptionClient(t, map[string]string{"MODEL": "after"})
+	defer other.Close()
+	res, err := other.Transcription(context.Background(), wavHeader)
+	if err != nil {
+		t.Fatalf("unexpected error: %+v", err)
+	}
+	if !strings.HasPrefix(res.Text(), "transcript(after):") {
+		t.Errorf("unexpected response: %q", res.Text())
+	}
+	if other.Process() != first || first.Exited() {
 		t.Error("expected the plugin process to survive the panic")
 	}
 }
