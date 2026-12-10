@@ -44,8 +44,10 @@ service ImageGeneration {
 }
 
 // Capability values follow the order of provider.Capability. 3 is kept for
-// transcription and 5 for decisions, which are not served yet.
+// transcription and 5 for decisions, which are not served yet: the change
+// that serves one of them removes its value from the reserved list.
 enum Capability {
+  reserved 3, 5;
   CAPABILITY_UNSPECIFIED = 0;
   CAPABILITY_CHAT_COMPLETION = 1;
   CAPABILITY_EMBEDDINGS = 2;
@@ -272,6 +274,9 @@ message EmbeddingsResponse {
 message ImageGenerationRequest {
   string client_id = 1;
   string prompt = 2;
+  // The number of images; 0 means one, as in llm.ImageGenerationOptions.
+  // That type has no other way to say "unspecified", so a plugin cannot
+  // tell 0 from an explicit 1, and has no need to.
   int64 count = 3;
   string size = 4;
   string aspect_ratio = 5;

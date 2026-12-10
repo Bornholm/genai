@@ -3,10 +3,16 @@ package codec
 import (
 	"github.com/bornholm/genai/llm"
 	pluginv1 "github.com/bornholm/genai/llm/provider/plugin/proto/genai/plugin/v1"
+	"github.com/pkg/errors"
 )
 
-// ImageGenerationRequestToProto converts a prompt and its options.
+// ImageGenerationRequestToProto converts a prompt and its options. Nil
+// options are the zero options: every field is left to the provider's
+// default.
 func ImageGenerationRequestToProto(clientID, prompt string, opts *llm.ImageGenerationOptions) *pluginv1.ImageGenerationRequest {
+	if opts == nil {
+		opts = &llm.ImageGenerationOptions{}
+	}
 	return &pluginv1.ImageGenerationRequest{
 		ClientId:    clientID,
 		Prompt:      prompt,
@@ -38,12 +44,14 @@ func ImageGenerationOptionsFromProto(req *pluginv1.ImageGenerationRequest) []llm
 }
 
 // ImageGenerationResponseToProto converts a response. The images travel as
-// raw bytes, and the cost when the usage reports one.
-func ImageGenerationResponseToProto(res llm.ImageGenerationResponse) *pluginv1.ImageGenerationResponse {
+// raw bytes, and the cost when the usage reports one. A nil image is an
+// error rather than a skipped entry: the host would otherwise get fewer
+// images than it asked for, with nothing to explain the shortfall.
+func ImageGenerationResponseToProto(res llm.ImageGenerationResponse) (*pluginv1.ImageGenerationResponse, error) {
 	images := make([]*pluginv1.GeneratedImage, 0, len(res.Images()))
-	for _, image := range res.Images() {
+	for i, image := range res.Images() {
 		if image == nil {
-			continue
+			return nil, errors.Errorf("image %d of %d is nil", i, len(res.Images()))
 		}
 		images = append(images, &pluginv1.GeneratedImage{
 			Data:          image.Data(),
@@ -66,7 +74,7 @@ func ImageGenerationResponseToProto(res llm.ImageGenerationResponse) *pluginv1.I
 		}
 		result.Usage = encoded
 	}
-	return result
+	return result, nil
 }
 
 // ImageGenerationResponseFromProto rebuilds a response. A missing usage stays

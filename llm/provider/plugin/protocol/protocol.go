@@ -17,15 +17,15 @@ const PluginName = "provider"
 
 // ProtocolVersion is bumped on every incompatible change to provider.proto.
 // A mismatch between host and plugin surfaces as a handshake error rather
-// than as opaque gRPC failures.
+// than as opaque gRPC failures. A new service with its own capability is
+// additive and keeps the version: an older plugin does not list the
+// capability, and an older host never asks for it.
 const ProtocolVersion = 1
 
 // ProtoChecksum is the SHA-256 of provider.proto at the time ProtocolVersion
-// was last reviewed. Adding the ImageGeneration service and its capability
-// was additive and kept version 1: an older plugin does not list the
-// capability, and an older host never asks for it. A test compares it to the file: editing the proto means
+// was last reviewed. A test compares it to the file: editing the proto means
 // updating this constant, and deciding whether the change is compatible.
-const ProtoChecksum = "32cdddc4a9df324a6621a5ad67d56180c2b683ab9e6d7faba1894fc290be631d"
+const ProtoChecksum = "9397c9d82f8ef69ec742d5c371b954ac85fe34577850b93a61b1e917a165e634"
 
 // MaxMessageSize bounds a single gRPC message in both directions. Attachments
 // travel base64 encoded inside messages, so the default 4 MiB is too small.

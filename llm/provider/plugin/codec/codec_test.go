@@ -492,7 +492,7 @@ func TestImageGenerationRoundTrip(t *testing.T) {
 		[]llm.GeneratedImage{llm.NewGeneratedImage(data, "image/png", "revised")},
 		llm.NewImageGenerationUsageWithCost(1, 2, 3, 0.04, "USD"),
 	)
-	decoded := ImageGenerationResponseFromProto(ImageGenerationResponseToProto(original))
+	decoded := ImageGenerationResponseFromProto(mustImageResponseToProto(t, original))
 	image := decoded.Images()[0]
 	if string(image.Data()) != string(data) || image.MediaType() != "image/png" || image.RevisedPrompt() != "revised" {
 		t.Errorf("image changed on the way: %#v", image)
@@ -505,11 +505,37 @@ func TestImageGenerationRoundTrip(t *testing.T) {
 		t.Errorf("cost lost")
 	}
 
-	withoutCost := ImageGenerationResponseFromProto(ImageGenerationResponseToProto(llm.NewImageGenerationResponse(nil, llm.NewImageGenerationUsage(1, 0, 1))))
+	withoutCost := ImageGenerationResponseFromProto(mustImageResponseToProto(t, llm.NewImageGenerationResponse(nil, llm.NewImageGenerationUsage(1, 0, 1))))
 	if _, _, ok := withoutCost.Usage().(llm.CostReportingUsage).Cost(); ok {
 		t.Error("a usage without cost should not gain one")
 	}
-	if ImageGenerationResponseFromProto(ImageGenerationResponseToProto(llm.NewImageGenerationResponse(nil, nil))).Usage() != nil {
+	if ImageGenerationResponseFromProto(mustImageResponseToProto(t, llm.NewImageGenerationResponse(nil, nil))).Usage() != nil {
 		t.Error("a nil usage should stay nil")
+	}
+}
+
+func mustImageResponseToProto(t *testing.T, res llm.ImageGenerationResponse) *pluginv1.ImageGenerationResponse {
+	t.Helper()
+	encoded, err := ImageGenerationResponseToProto(res)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	return encoded
+}
+
+func TestImageGenerationRequestNilOptions(t *testing.T) {
+	req := ImageGenerationRequestToProto("7", "a cat", nil)
+	if req.GetClientId() != "7" || req.GetPrompt() != "a cat" {
+		t.Errorf("unexpected request: %v", req)
+	}
+	if funcs := ImageGenerationOptionsFromProto(req); len(funcs) != 0 {
+		t.Errorf("nil options should send no option, got %d", len(funcs))
+	}
+}
+
+func TestImageGenerationResponseNilImage(t *testing.T) {
+	res := llm.NewImageGenerationResponse([]llm.GeneratedImage{llm.NewGeneratedImage([]byte("x"), "image/png", ""), nil}, nil)
+	if _, err := ImageGenerationResponseToProto(res); err == nil || !strings.Contains(err.Error(), "image 1 of 2 is nil") {
+		t.Errorf("expected an error naming the nil image, got %v", err)
 	}
 }

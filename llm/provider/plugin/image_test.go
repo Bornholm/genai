@@ -5,10 +5,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bornholm/genai/llm"
 	"github.com/bornholm/genai/llm/provider"
 	"github.com/bornholm/genai/llm/provider/env"
+	"github.com/bornholm/genai/llm/provider/plugin/codec"
 )
 
 func newTestImageClient(t *testing.T, options map[string]string) *ImageGenerationClient {
@@ -116,13 +118,102 @@ func TestImageGenerationCloseReleasesClient(t *testing.T) {
 }
 
 func TestImageGenerationSurvivesPluginDeath(t *testing.T) {
-	client := newTestImageClient(t, nil)
-	client.Process().Kill()
+	client := newTestImageClient(t, map[string]string{"MODEL": "phoenix"})
+	first := client.Process()
 
-	// The call that sees the dead process fails; the next one reconfigures.
-	_, _ = client.ImageGeneration(context.Background(), "a cat")
-	if _, err := client.ImageGeneration(context.Background(), "a cat"); err != nil {
+	first.Kill()
+	// Killing is asynchronous on the go-plugin side; wait for it to notice,
+	// so that the call below is the one that finds the process dead.
+	deadline := time.Now().Add(5 * time.Second)
+	for !first.Exited() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !first.Exited() {
+		t.Fatal("process did not exit")
+	}
+
+	res, err := client.ImageGeneration(context.Background(), "a cat")
+	if err != nil {
 		t.Fatalf("expected the client to reconfigure on a fresh process, got %+v", err)
+	}
+	if images := res.Images(); len(images) != 1 || !strings.HasPrefix(images[0].RevisedPrompt(), "revised(phoenix):") {
+		t.Errorf("options were not reapplied: %+v", images)
+	}
+	if client.Process() == first {
+		t.Error("expected a new process")
+	}
+}
+
+// An older plugin does not list the image generation capability: the host
+// refuses it when configuring, before any call.
+func TestImageGenerationUnsupportedByPlugin(t *testing.T) {
+	_, err := NewImageGenerationClient(context.Background(), chatOnlyPluginPath, nil)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), `plugin "chatonly" does not support CAPABILITY_IMAGE_GENERATION`) {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+	// The same plugin still serves what it lists.
+	chat, err := NewChatCompletionClient(context.Background(), chatOnlyPluginPath, nil)
+	if err != nil {
+		t.Fatalf("could not configure chat client: %+v", err)
+	}
+	defer chat.Close()
+	res, err := chat.ChatCompletion(context.Background(), llm.WithMessages(llm.NewMessage(llm.RoleUser, "hi")))
+	if err != nil {
+		t.Fatalf("unexpected error: %+v", err)
+	}
+	if res.Message().Content() != "chat only" {
+		t.Errorf("unexpected response: %q", res.Message().Content())
+	}
+}
+
+// Through the registry, the fallback claims the name for image generation,
+// and provider.Create fails on the missing capability.
+func TestImageGenerationUnsupportedByPluginFromRegistry(t *testing.T) {
+	_, err := provider.Create(context.Background(),
+		provider.WithChatCompletion(provider.Name("chatonly"), NewOptions("chatonly", nil)),
+		provider.WithImageGeneration(provider.Name("chatonly"), NewOptions("chatonly", nil)),
+	)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "does not support CAPABILITY_IMAGE_GENERATION") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// A response past protocol.MaxMessageSize is refused by the plugin's gRPC
+// server before it is sent. The host gets codec.ErrMessageTooLarge, which
+// is not retryable: the same call would fail the same way.
+func TestImageGenerationResponseTooLarge(t *testing.T) {
+	client := newTestImageClient(t, map[string]string{"HUGE_IMAGE": "true"})
+
+	_, err := client.ImageGeneration(context.Background(), "a cat")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !errors.Is(err, codec.ErrMessageTooLarge) {
+		t.Errorf("expected ErrMessageTooLarge, got %+v", err)
+	}
+	if errors.Is(err, llm.ErrRateLimit) || llm.IsRetryable(err) {
+		t.Errorf("an oversized response must not be retryable, got %+v", err)
+	}
+}
+
+// A nil image in a provider's response fails the call, rather than reaching
+// the host as one image fewer than requested.
+func TestImageGenerationNilImageFails(t *testing.T) {
+	client := newTestImageClient(t, map[string]string{"NIL_IMAGE": "true"})
+
+	_, err := client.ImageGeneration(context.Background(), "a cat", llm.WithImageCount(2))
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "image 1 of 2 is nil") {
+		t.Errorf("unexpected error: %v", err)
 	}
 }
 

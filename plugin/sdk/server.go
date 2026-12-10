@@ -393,5 +393,9 @@ func (i *imageGenerationServer) ImageGeneration(ctx context.Context, req *plugin
 	if res == nil {
 		return nil, status.Error(codes.Internal, "provider returned no image generation response")
 	}
-	return codec.ImageGenerationResponseToProto(res), nil
+	encoded, err := codec.ImageGenerationResponseToProto(res)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "provider returned an invalid image generation response: %v", err)
+	}
+	return encoded, nil
 }

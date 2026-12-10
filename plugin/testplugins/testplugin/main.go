@@ -7,6 +7,8 @@
 //	NO_STREAM=true         the client does not implement streaming
 //	PANIC=true             every chat completion call panics
 //	NO_USAGE=true          image responses carry no usage
+//	NIL_IMAGE=true         the last image of a response is nil
+//	HUGE_IMAGE=true        the image is one byte past protocol.MaxMessageSize
 package main
 
 import (
@@ -15,17 +17,20 @@ import (
 	"strings"
 
 	"github.com/bornholm/genai/llm"
+	"github.com/bornholm/genai/llm/provider/plugin/protocol"
 	"github.com/bornholm/genai/plugin/sdk"
 	"github.com/pkg/errors"
 )
 
 type options struct {
-	Model    string `env:"MODEL"`
-	FailWith string `env:"FAIL_WITH"`
-	Hang     bool   `env:"HANG"`
-	NoStream bool   `env:"NO_STREAM"`
-	Panic    bool   `env:"PANIC"`
-	NoUsage  bool   `env:"NO_USAGE"`
+	Model     string `env:"MODEL"`
+	FailWith  string `env:"FAIL_WITH"`
+	Hang      bool   `env:"HANG"`
+	NoStream  bool   `env:"NO_STREAM"`
+	Panic     bool   `env:"PANIC"`
+	NoUsage   bool   `env:"NO_USAGE"`
+	NilImage  bool   `env:"NIL_IMAGE"`
+	HugeImage bool   `env:"HUGE_IMAGE"`
 }
 
 func (o *options) Validate() error {
@@ -224,7 +229,13 @@ func (c *imageClient) ImageGeneration(ctx context.Context, prompt string, funcs 
 	for i := 0; i < count; i++ {
 		data := []byte(fmt.Sprintf("%s%s#%d", pngSignature, prompt, i))
 		revised := fmt.Sprintf("revised(%s): %s|%s|%s|%s", c.opts.Model, prompt, opts.Size, opts.AspectRatio, opts.Quality)
+		if c.opts.HugeImage {
+			data = make([]byte, protocol.MaxMessageSize+1)
+		}
 		images = append(images, llm.NewGeneratedImage(data, "image/png", revised))
+	}
+	if c.opts.NilImage {
+		images[len(images)-1] = nil
 	}
 	if c.opts.NoUsage {
 		return llm.NewImageGenerationResponse(images, nil), nil

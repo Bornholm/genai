@@ -10,6 +10,7 @@ import (
 	"github.com/bornholm/genai/llm/provider"
 	"github.com/bornholm/genai/llm/provider/openrouter"
 	"github.com/bornholm/genai/plugin/sdk"
+	"github.com/pkg/errors"
 )
 
 func main() {
@@ -34,7 +35,11 @@ func main() {
 			if err != nil {
 				return nil, err
 			}
-			return client.(llm.ImageGenerationClient), nil
+			images, ok := client.(llm.ImageGenerationClient)
+			if !ok {
+				return nil, errors.Errorf("provider %q does not offer image generation", openrouter.Name)
+			}
+			return images, nil
 		},
 	})
 }

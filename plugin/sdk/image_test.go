@@ -23,8 +23,8 @@ func (c *fakeImageClient) Close() error {
 	return nil
 }
 
-// A plugin written before image generation existed keeps describing and
-// answering exactly as it did.
+// A plugin written before image generation was served keeps describing what
+// it did, and refuses to configure an image generation client.
 func TestPluginWithoutImageFactoryIsUnchanged(t *testing.T) {
 	s := newTestServer(&fakeClient{})
 

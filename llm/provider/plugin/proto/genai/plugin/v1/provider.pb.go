@@ -23,7 +23,8 @@ const (
 )
 
 // Capability values follow the order of provider.Capability. 3 is kept for
-// transcription and 5 for decisions, which are not served yet.
+// transcription and 5 for decisions, which are not served yet: the change
+// that serves one of them removes its value from the reserved list.
 type Capability int32
 
 const (
@@ -2071,13 +2072,16 @@ func (x *EmbeddingsResponse) GetUsage() *EmbeddingsUsage {
 // ImageGenerationRequest carries llm.ImageGenerationOptions, whose zero
 // values already mean "provider default".
 type ImageGenerationRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientId      string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	Prompt        string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	Count         int64                  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
-	Size          string                 `protobuf:"bytes,4,opt,name=size,proto3" json:"size,omitempty"`
-	AspectRatio   string                 `protobuf:"bytes,5,opt,name=aspect_ratio,json=aspectRatio,proto3" json:"aspect_ratio,omitempty"`
-	Quality       string                 `protobuf:"bytes,6,opt,name=quality,proto3" json:"quality,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	ClientId string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	Prompt   string                 `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// The number of images; 0 means one, as in llm.ImageGenerationOptions.
+	// That type has no other way to say "unspecified", so a plugin cannot
+	// tell 0 from an explicit 1, and has no need to.
+	Count         int64  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
+	Size          string `protobuf:"bytes,4,opt,name=size,proto3" json:"size,omitempty"`
+	AspectRatio   string `protobuf:"bytes,5,opt,name=aspect_ratio,json=aspectRatio,proto3" json:"aspect_ratio,omitempty"`
+	Quality       string `protobuf:"bytes,6,opt,name=quality,proto3" json:"quality,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2626,13 +2630,13 @@ const file_genai_plugin_v1_provider_proto_rawDesc = "" +
 	"\x10KIND_UNAVAILABLE\x10\x04\x12\x13\n" +
 	"\x0fKIND_VALIDATION\x10\x05\x12\x11\n" +
 	"\rKIND_CANCELED\x10\x06\x12\x1a\n" +
-	"\x16KIND_DEADLINE_EXCEEDED\x10\a*\x84\x01\n" +
+	"\x16KIND_DEADLINE_EXCEEDED\x10\a*\x90\x01\n" +
 	"\n" +
 	"Capability\x12\x1a\n" +
 	"\x16CAPABILITY_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aCAPABILITY_CHAT_COMPLETION\x10\x01\x12\x19\n" +
 	"\x15CAPABILITY_EMBEDDINGS\x10\x02\x12\x1f\n" +
-	"\x1bCAPABILITY_IMAGE_GENERATION\x10\x04*t\n" +
+	"\x1bCAPABILITY_IMAGE_GENERATION\x10\x04\"\x04\b\x03\x10\x03\"\x04\b\x05\x10\x05*t\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tROLE_USER\x10\x01\x12\x0f\n" +
