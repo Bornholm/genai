@@ -17,13 +17,15 @@ const PluginName = "provider"
 
 // ProtocolVersion is bumped on every incompatible change to provider.proto.
 // A mismatch between host and plugin surfaces as a handshake error rather
-// than as opaque gRPC failures.
+// than as opaque gRPC failures. A new service with its own capability is
+// additive and keeps the version: an older plugin does not list the
+// capability, and an older host never asks for it.
 const ProtocolVersion = 1
 
 // ProtoChecksum is the SHA-256 of provider.proto at the time ProtocolVersion
 // was last reviewed. A test compares it to the file: editing the proto means
 // updating this constant, and deciding whether the change is compatible.
-const ProtoChecksum = "a96f9c1769ab719ec2744ede7ab1798bfcf8a06f96ddd93177152f20e536ac8c"
+const ProtoChecksum = "8e0fb5b0a967c11cd5e79af48f5d3f62ed709c9497ba015e71459d013919f66d"
 
 // MaxMessageSize bounds a single gRPC message in both directions. Attachments
 // travel base64 encoded inside messages, so the default 4 MiB is too small.
@@ -47,6 +49,7 @@ type Servers struct {
 	Provider       pluginv1.ProviderServer
 	ChatCompletion pluginv1.ChatCompletionServer
 	Embeddings     pluginv1.EmbeddingsServer
+	Transcription  pluginv1.TranscriptionServer
 }
 
 // Clients groups the gRPC clients the host obtains from a connection.
@@ -54,6 +57,7 @@ type Clients struct {
 	Provider       pluginv1.ProviderClient
 	ChatCompletion pluginv1.ChatCompletionClient
 	Embeddings     pluginv1.EmbeddingsClient
+	Transcription  pluginv1.TranscriptionClient
 }
 
 // Plugin is the go-plugin descriptor. The plugin side sets Servers; the host
@@ -79,6 +83,9 @@ func (p *Plugin) GRPCServer(broker *plugin.GRPCBroker, s *grpc.Server) error {
 	if p.Servers.Embeddings != nil {
 		pluginv1.RegisterEmbeddingsServer(s, p.Servers.Embeddings)
 	}
+	if p.Servers.Transcription != nil {
+		pluginv1.RegisterTranscriptionServer(s, p.Servers.Transcription)
+	}
 	return nil
 }
 
@@ -88,5 +95,6 @@ func (p *Plugin) GRPCClient(ctx context.Context, broker *plugin.GRPCBroker, c *g
 		Provider:       pluginv1.NewProviderClient(c),
 		ChatCompletion: pluginv1.NewChatCompletionClient(c),
 		Embeddings:     pluginv1.NewEmbeddingsClient(c),
+		Transcription:  pluginv1.NewTranscriptionClient(c),
 	}, nil
 }

@@ -6,6 +6,9 @@
 //	HANG=true              streams block until the host cancels
 //	NO_STREAM=true         the client does not implement streaming
 //	PANIC=true             every chat completion call panics
+//	NO_USAGE=true          transcription responses carry no usage
+//	TYPED_NIL_USAGE=true   transcription usage is a nil pointer in a non-nil
+//	                       interface, which panics once read
 package main
 
 import (
@@ -19,11 +22,13 @@ import (
 )
 
 type options struct {
-	Model    string `env:"MODEL"`
-	FailWith string `env:"FAIL_WITH"`
-	Hang     bool   `env:"HANG"`
-	NoStream bool   `env:"NO_STREAM"`
-	Panic    bool   `env:"PANIC"`
+	Model         string `env:"MODEL"`
+	FailWith      string `env:"FAIL_WITH"`
+	Hang          bool   `env:"HANG"`
+	NoStream      bool   `env:"NO_STREAM"`
+	Panic         bool   `env:"PANIC"`
+	NoUsage       bool   `env:"NO_USAGE"`
+	TypedNilUsage bool   `env:"TYPED_NIL_USAGE"`
 }
 
 func (o *options) Validate() error {
@@ -53,6 +58,13 @@ func main() {
 				return nil, err
 			}
 			return &embeddingsClient{opts: o}, nil
+		},
+		Transcription: func(ctx context.Context, opts sdk.Options) (llm.TranscriptionClient, error) {
+			var o options
+			if err := opts.Decode(&o); err != nil {
+				return nil, err
+			}
+			return &transcriptionClient{opts: o}, nil
 		},
 	})
 }
@@ -190,3 +202,48 @@ func (c *embeddingsClient) Embeddings(ctx context.Context, inputs []string, func
 	}
 	return res, nil
 }
+
+type transcriptionClient struct {
+	opts options
+}
+
+// Transcription echoes what it received, so that the host can check the
+// audio and every option crossed the boundary: an empty format is detected
+// here, as an in-process provider does, and an unset temperature shows as
+// "unset", not 0.
+func (c *transcriptionClient) Transcription(ctx context.Context, audio []byte, funcs ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {
+	if c.opts.FailWith == "rate_limit" {
+		return nil, llm.RateLimitError(429, "slow down")
+	}
+	opts := llm.NewTranscriptionOptions(funcs...)
+	format := opts.Format
+	if format == "" {
+		format = llm.DetectAudioFormat(audio)
+	}
+	temperature := "unset"
+	if opts.Temperature != nil {
+		temperature = fmt.Sprintf("%g", *opts.Temperature)
+	}
+	text := fmt.Sprintf("transcript(%s): %d bytes|%s|%s|%s|%s", c.opts.Model, len(audio), format, opts.Language, opts.Prompt, temperature)
+	language := opts.Language
+	if language == "" {
+		language = "en"
+	}
+	if c.opts.NoUsage {
+		return llm.NewTranscriptionResponse(text, language, nil), nil
+	}
+	if c.opts.TypedNilUsage {
+		var usage *nilUsage
+		return llm.NewTranscriptionResponse(text, language, usage), nil
+	}
+	return llm.NewTranscriptionResponse(text, language, llm.NewTranscriptionUsageWithCost(0, 7, 7, 12.5, 0.002, "USD")), nil
+}
+
+// nilUsage dereferences its receiver: a nil *nilUsage in a non-nil
+// llm.TranscriptionUsage passes a != nil check, then panics when read.
+type nilUsage struct{ seconds float64 }
+
+func (u *nilUsage) InputTokens() int64    { return 0 }
+func (u *nilUsage) OutputTokens() int64   { return 0 }
+func (u *nilUsage) TotalTokens() int64    { return 0 }
+func (u *nilUsage) AudioSeconds() float64 { return u.seconds }

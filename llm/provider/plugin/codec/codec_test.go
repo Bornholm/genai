@@ -475,3 +475,65 @@ func TestRateLimitKeepsItsSentinelOnAnyStatus(t *testing.T) {
 		t.Errorf("the http error did not survive: %v", decoded)
 	}
 }
+
+func TestTranscriptionRoundTrip(t *testing.T) {
+	audio := []byte{0x00, 0xff, 'R', 'I', 'F', 'F'}
+	opts := llm.NewTranscriptionOptions(llm.WithAudioFormat(llm.AudioFormatFLAC), llm.WithTranscriptionLanguage("fr"), llm.WithTranscriptionPrompt("hint"), llm.WithTranscriptionTemperature(0))
+	req := TranscriptionRequestToProto("7", audio, opts)
+	decodedOpts := llm.NewTranscriptionOptions(TranscriptionOptionsFromProto(req)...)
+	if req.GetClientId() != "7" || string(req.GetAudio()) != string(audio) {
+		t.Errorf("request changed on the way: %v", req)
+	}
+	if decodedOpts.Format != opts.Format || decodedOpts.Language != "fr" || decodedOpts.Prompt != "hint" {
+		t.Errorf("options changed on the way: %+v", decodedOpts)
+	}
+	if decodedOpts.Temperature == nil || *decodedOpts.Temperature != 0 {
+		t.Errorf("an explicit zero temperature should survive, got %v", decodedOpts.Temperature)
+	}
+	if funcs := TranscriptionOptionsFromProto(TranscriptionRequestToProto("7", audio, llm.NewTranscriptionOptions())); len(funcs) != 0 {
+		t.Errorf("unset options should give no funcs, got %d", len(funcs))
+	}
+
+	original := llm.NewTranscriptionResponse("bonjour", "fr", llm.NewTranscriptionUsageWithCost(1, 2, 3, 4.5, 0.01, "USD"))
+	decoded := TranscriptionResponseFromProto(TranscriptionResponseToProto(original))
+	if decoded.Text() != "bonjour" || decoded.Language() != "fr" {
+		t.Errorf("response changed on the way: %#v", decoded)
+	}
+	usage := decoded.Usage()
+	if usage.InputTokens() != 1 || usage.OutputTokens() != 2 || usage.TotalTokens() != 3 || usage.AudioSeconds() != 4.5 {
+		t.Errorf("usage changed on the way: %#v", usage)
+	}
+	if amount, currency, ok := usage.(llm.CostReportingUsage).Cost(); !ok || amount != 0.01 || currency != "USD" {
+		t.Errorf("cost lost")
+	}
+
+	withoutCost := TranscriptionResponseFromProto(TranscriptionResponseToProto(llm.NewTranscriptionResponse("x", "", llm.NewTranscriptionUsage(0, 0, 0, 1))))
+	if _, _, ok := withoutCost.Usage().(llm.CostReportingUsage).Cost(); ok {
+		t.Error("a usage without cost should not gain one")
+	}
+	if TranscriptionResponseFromProto(TranscriptionResponseToProto(llm.NewTranscriptionResponse("x", "", nil))).Usage() != nil {
+		t.Error("a nil usage should stay nil")
+	}
+}
+
+func TestTranscriptionRequestCopiesTemperature(t *testing.T) {
+	opts := llm.NewTranscriptionOptions(llm.WithTranscriptionTemperature(0.3))
+	req := TranscriptionRequestToProto("7", nil, opts)
+	if req.Temperature == opts.Temperature {
+		t.Fatal("the request shares the caller's temperature pointer")
+	}
+	*opts.Temperature = 0.9
+	if req.GetTemperature() != 0.3 {
+		t.Errorf("the request follows the caller's options: %v", req.GetTemperature())
+	}
+}
+
+func TestTranscriptionRequestNilOptions(t *testing.T) {
+	req := TranscriptionRequestToProto("7", []byte("audio"), nil)
+	if req.GetClientId() != "7" || string(req.GetAudio()) != "audio" {
+		t.Errorf("unexpected request: %v", req)
+	}
+	if funcs := TranscriptionOptionsFromProto(req); len(funcs) != 0 {
+		t.Errorf("nil options should send no option, got %d", len(funcs))
+	}
+}

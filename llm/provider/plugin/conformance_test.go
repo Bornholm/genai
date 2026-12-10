@@ -26,6 +26,10 @@ func TestConformance(t *testing.T) {
 	if embeddingModel == "" {
 		embeddingModel = "text-embedding-3-small"
 	}
+	transcriptionModel := os.Getenv("CONFORMANCE_OPENAI_TRANSCRIPTION_MODEL")
+	if transcriptionModel == "" {
+		transcriptionModel = "whisper-1"
+	}
 
 	binary := filepath.Join(t.TempDir(), "genai-provider-openai-plugin")
 	build := exec.Command("go", "build", "-o", binary, "./openaiplugin")
@@ -40,20 +44,26 @@ func TestConformance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not configure chat client: %+v", err)
 	}
+	defer chat.Process().Kill()
 	embeddings, err := NewEmbeddingsClient(ctx, binary, map[string]string{"API_KEY": apiKey, "MODEL": embeddingModel})
 	if err != nil {
 		t.Fatalf("could not configure embeddings client: %+v", err)
 	}
-	defer chat.Process().Kill()
+	transcription, err := NewTranscriptionClient(ctx, binary, map[string]string{"API_KEY": apiKey, "MODEL": transcriptionModel})
+	if err != nil {
+		t.Fatalf("could not configure transcription client: %+v", err)
+	}
+	defer transcription.Close()
 
-	conformance.New(provider.NewClient(chat, embeddings, nil),
+	conformance.New(provider.NewClient(chat, embeddings, transcription),
 		conformance.WithFeatures(
 			conformance.FeatureChatCompletion|
 				conformance.FeatureStreaming|
 				conformance.FeatureToolCalls|
 				conformance.FeatureJSON|
 				conformance.FeatureMultimodal|
-				conformance.FeatureEmbeddings,
+				conformance.FeatureEmbeddings|
+				conformance.FeatureTranscription,
 		),
 	).Run(t)
 }

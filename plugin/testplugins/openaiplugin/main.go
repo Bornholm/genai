@@ -37,6 +37,17 @@ func main() {
 			}
 			return client, nil
 		},
+		Transcription: func(ctx context.Context, opts sdk.Options) (llm.TranscriptionClient, error) {
+			o, err := decode(opts)
+			if err != nil {
+				return nil, err
+			}
+			client, err := provider.Create(ctx, provider.WithTranscription(openai.Name, *o))
+			if err != nil {
+				return nil, err
+			}
+			return client, nil
+		},
 	})
 }
 
