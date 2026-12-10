@@ -23,8 +23,8 @@ func (c *fakeTranscriptionClient) Close() error {
 	return nil
 }
 
-// A plugin written before transcription was served keeps describing and
-// answering exactly as it did.
+// A plugin written before transcription was served keeps describing what it
+// did, and refuses to configure a transcription client.
 func TestPluginWithoutTranscriptionFactoryIsUnchanged(t *testing.T) {
 	s := newTestServer(&fakeClient{})
 

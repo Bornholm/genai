@@ -21,7 +21,8 @@ import (
 var testPluginPath string
 
 // chatOnlyPluginPath is the binary built by TestMain from
-// plugin/testplugins/chatonlyplugin, a plugin that predates transcription.
+// plugin/testplugins/chatonlyplugin, a plugin that serves chat completion
+// only.
 var chatOnlyPluginPath string
 
 func TestMain(m *testing.M) {

@@ -527,3 +527,13 @@ func TestTranscriptionRequestCopiesTemperature(t *testing.T) {
 		t.Errorf("the request follows the caller's options: %v", req.GetTemperature())
 	}
 }
+
+func TestTranscriptionRequestNilOptions(t *testing.T) {
+	req := TranscriptionRequestToProto("7", []byte("audio"), nil)
+	if req.GetClientId() != "7" || string(req.GetAudio()) != "audio" {
+		t.Errorf("unexpected request: %v", req)
+	}
+	if funcs := TranscriptionOptionsFromProto(req); len(funcs) != 0 {
+		t.Errorf("nil options should send no option, got %d", len(funcs))
+	}
+}

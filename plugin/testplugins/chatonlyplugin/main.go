@@ -1,6 +1,6 @@
-// Command chatonlyplugin serves chat completion only, like a plugin built
-// before transcription existed: the host must refuse to configure any other
-// capability on it.
+// Command chatonlyplugin serves chat completion only, like a plugin written
+// before the newer capabilities existed: the host must refuse to configure
+// any other capability on it.
 package main
 
 import (
