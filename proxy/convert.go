@@ -253,8 +253,10 @@ func toOpenAIUsage(usage llm.ChatCompletionUsage) openAIUsage {
 		CompletionTokens: usage.CompletionTokens(),
 		TotalTokens:      usage.TotalTokens(),
 	}
-	if cu, ok := usage.(interface{ CachedTokens() int64 }); ok && cu.CachedTokens() > 0 {
-		out.PromptTokensDetails = &openAIPromptTokensDetails{CachedTokens: min(cu.CachedTokens(), out.PromptTokens)}
+	if cu, ok := usage.(interface{ CachedTokens() int64 }); ok {
+		if cached := min(cu.CachedTokens(), out.PromptTokens); cached > 0 {
+			out.PromptTokensDetails = &openAIPromptTokensDetails{CachedTokens: cached}
+		}
 	}
 	return out
 }
