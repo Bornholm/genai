@@ -224,9 +224,34 @@ type openAIChoice struct {
 }
 
 type openAIUsage struct {
-	PromptTokens     int64 `json:"prompt_tokens"`
-	CompletionTokens int64 `json:"completion_tokens"`
-	TotalTokens      int64 `json:"total_tokens"`
+	PromptTokens        int64                      `json:"prompt_tokens"`
+	CompletionTokens    int64                      `json:"completion_tokens"`
+	TotalTokens         int64                      `json:"total_tokens"`
+	PromptTokensDetails *openAIPromptTokensDetails `json:"prompt_tokens_details,omitempty"`
+}
+
+// openAIPromptTokensDetails breaks prompt_tokens down, as the OpenAI API does.
+type openAIPromptTokensDetails struct {
+	// CachedTokens are the prompt tokens served from the provider's cache.
+	// prompt_tokens includes them.
+	CachedTokens int64 `json:"cached_tokens"`
+}
+
+// toOpenAIUsage serialises usage. The cached prompt tokens, when the usage
+// reports some (CachedTokens), go to prompt_tokens_details.cached_tokens, and
+// prompt_tokens keeps including them: genai folds the cache counters into
+// PromptTokens, which is the OpenAI convention. Absent when there are none,
+// as no provider tells a cold cache from no cache at all.
+func toOpenAIUsage(usage llm.ChatCompletionUsage) openAIUsage {
+	out := openAIUsage{
+		PromptTokens:     usage.PromptTokens(),
+		CompletionTokens: usage.CompletionTokens(),
+		TotalTokens:      usage.TotalTokens(),
+	}
+	if cu, ok := usage.(interface{ CachedTokens() int64 }); ok && cu.CachedTokens() > 0 {
+		out.PromptTokensDetails = &openAIPromptTokensDetails{CachedTokens: cu.CachedTokens()}
+	}
+	return out
 }
 
 // openAIStreamChunk is a single SSE data payload.
@@ -1154,11 +1179,7 @@ func FormatChatCompletionResponse(res llm.ChatCompletionResponse, model string) 
 				FinishReason: finishReason,
 			},
 		},
-		Usage: openAIUsage{
-			PromptTokens:     usage.PromptTokens(),
-			CompletionTokens: usage.CompletionTokens(),
-			TotalTokens:      usage.TotalTokens(),
-		},
+		Usage: toOpenAIUsage(usage),
 	}
 }
 
@@ -1209,11 +1230,8 @@ func formatStreamChunk(chunk llm.StreamChunk, id, model string, sawToolCalls boo
 		// not reported. llm.UsagePublishesCounters is the one definition of
 		// that distinction, shared with the accounting side.
 		if usage := chunk.Usage(); llm.UsagePublishesCounters(usage) {
-			c.Usage = &openAIUsage{
-				PromptTokens:     usage.PromptTokens(),
-				CompletionTokens: usage.CompletionTokens(),
-				TotalTokens:      usage.TotalTokens(),
-			}
+			openAI := toOpenAIUsage(usage)
+			c.Usage = &openAI
 		}
 		return c
 	}
