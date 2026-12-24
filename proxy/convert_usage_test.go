@@ -60,6 +60,14 @@ func TestOpenAIUsageCarriesTheCachedPromptTokens(t *testing.T) {
 			if details, ok := usageOf(t, format(cold))["prompt_tokens_details"]; ok {
 				t.Errorf("prompt_tokens_details = %v, want it absent", details)
 			}
+
+			// A client whose prompt tokens exclude the cache never reports
+			// more cached tokens than prompt tokens.
+			unfolded := llm.NewChatCompletionUsageWithCache(40, 20, 60, 960)
+			details, ok = usageOf(t, format(unfolded))["prompt_tokens_details"].(map[string]any)
+			if !ok || details["cached_tokens"] != float64(40) {
+				t.Errorf("prompt_tokens_details = %v, want cached_tokens capped at 40", details)
+			}
 		})
 	}
 }

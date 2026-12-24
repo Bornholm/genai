@@ -242,6 +242,11 @@ type openAIPromptTokensDetails struct {
 // prompt_tokens keeps including them: genai folds the cache counters into
 // PromptTokens, which is the OpenAI convention. Absent when there are none,
 // as no provider tells a cold cache from no cache at all.
+//
+// Every in-repo provider follows that folding convention. A third-party
+// llm.Client whose PromptTokens excludes the cache would report more cached
+// tokens than prompt tokens, which the OpenAI usage cannot express: they are
+// capped at prompt_tokens, as the Messages conversion bounds its own split.
 func toOpenAIUsage(usage llm.ChatCompletionUsage) openAIUsage {
 	out := openAIUsage{
 		PromptTokens:     usage.PromptTokens(),
@@ -249,7 +254,7 @@ func toOpenAIUsage(usage llm.ChatCompletionUsage) openAIUsage {
 		TotalTokens:      usage.TotalTokens(),
 	}
 	if cu, ok := usage.(interface{ CachedTokens() int64 }); ok && cu.CachedTokens() > 0 {
-		out.PromptTokensDetails = &openAIPromptTokensDetails{CachedTokens: cu.CachedTokens()}
+		out.PromptTokensDetails = &openAIPromptTokensDetails{CachedTokens: min(cu.CachedTokens(), out.PromptTokens)}
 	}
 	return out
 }
