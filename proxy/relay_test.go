@@ -204,3 +204,19 @@ func (c *erroringRelay) RelayMessages(context.Context, []byte, http.Header) (<-c
 	close(ch)
 	return ch, nil
 }
+
+func TestHandleMessages_RelaysAnOutputFormatTheProxyDoesNotKnow(t *testing.T) {
+	client := &relayClient{events: [][]byte{[]byte("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")}}
+	server := NewServer(WithHook(&resolverHook{client: client, model: "claude-real"}))
+
+	body := `{"model":"claude","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}],"output_config":{"format":{"type":"xml"}}}`
+	w := httptest.NewRecorder()
+	server.ServeHTTP(w, buildMessagesRequest(t, "/messages", body))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusOK, w.Body.String())
+	}
+	if string(client.gotBody) != body {
+		t.Errorf("relayed body = %s, want it as sent", client.gotBody)
+	}
+}

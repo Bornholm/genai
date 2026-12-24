@@ -235,3 +235,28 @@ func TestAnthropicBackend_PassesTheThinkingOfMessagesOn(t *testing.T) {
 		})
 	}
 }
+
+func TestAnthropicBackend_PassesTheOutputFormatOfMessagesOn(t *testing.T) {
+	server, upstreamBody := newAnthropicBackendFor(t, "claude-haiku-5-5")
+
+	reqBody := `{"model":"claude-haiku-5-5","max_tokens":100,
+		"messages":[{"role":"user","content":"hi"}],
+		"output_config":{"effort":"low","format":{"type":"json_schema","schema":{"type":"object","properties":{"ranking":{"type":"array"}},"required":["ranking"],"additionalProperties":false}}}}`
+	w := httptest.NewRecorder()
+	server.handleMessages(w, buildMessagesRequest(t, "/v1/messages", reqBody))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusOK, w.Body.String())
+	}
+
+	want := map[string]any{
+		"effort": "low",
+		"format": map[string]any{
+			"type":   "json_schema",
+			"schema": map[string]any{"type": "object", "properties": map[string]any{"ranking": map[string]any{"type": "array"}}, "required": []any{"ranking"}, "additionalProperties": false},
+		},
+	}
+	if got := upstreamBody()["output_config"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("output_config = %v, want %v", got, want)
+	}
+}
