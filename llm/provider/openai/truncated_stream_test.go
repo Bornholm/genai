@@ -27,6 +27,7 @@ func TestChatCompletionStream_DetectsTruncation(t *testing.T) {
 		{"finished without done", finish + "\n\n" + usage + "\n\n", false, true},
 		{"done without finish reason", contentChunk("Hello") + "\n\ndata: [DONE]\n\n", false, false},
 		{"cut marker", contentChunk("Hel") + "\n\ndata: [DON", true, false},
+		{"unterminated finish event", contentChunk("Hel") + "\n\n" + finish, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -66,6 +67,9 @@ func TestChatCompletionStream_DetectsTruncation(t *testing.T) {
 				}
 			} else if !terminal.IsComplete() || terminal.Error() != nil {
 				t.Fatalf("expected a completion, got %v", terminal.Error())
+			}
+			if tc.truncated && !tc.wantUsage && terminal.Usage() != nil {
+				t.Fatalf("unexpected usage for a cut stream: %v", terminal.Usage())
 			}
 			if u := terminal.Usage(); tc.wantUsage && (u == nil || u.TotalTokens() != 4) {
 				t.Fatalf("missing reported usage: %v", u)
