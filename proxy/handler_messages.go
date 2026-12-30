@@ -121,16 +121,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 
 	// 9. Build ProxyResponse
 	body := FormatMessagesResponse(llmRes, resolvedModel)
-	usage := llmRes.Usage()
-	tokensUsed := &TokenUsage{
-		PromptTokens:     int(usage.PromptTokens()),
-		CompletionTokens: int(usage.CompletionTokens()),
-		TotalTokens:      int(usage.TotalTokens()),
-	}
-	type cachedUsage interface{ CachedTokens() int64 }
-	if cu, ok := usage.(cachedUsage); ok {
-		tokensUsed.CachedTokens = int(cu.CachedTokens())
-	}
+	tokensUsed := tokenUsageOf(llmRes.Usage())
 	proxyRes := &ProxyResponse{
 		StatusCode:   http.StatusOK,
 		Body:         body,
