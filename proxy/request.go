@@ -170,3 +170,26 @@ type TokenUsage struct {
 	Cost                *float64 // provider-reported cost, nil if not available
 	CostCurrency        string
 }
+
+// tokenUsageOf returns the token usage of a completion, with the counters and
+// the cost only some providers report.
+func tokenUsageOf(usage llm.ChatCompletionUsage) *TokenUsage {
+	tokens := &TokenUsage{
+		PromptTokens:     int(usage.PromptTokens()),
+		CompletionTokens: int(usage.CompletionTokens()),
+		TotalTokens:      int(usage.TotalTokens()),
+	}
+	if cu, ok := usage.(interface{ CachedTokens() int64 }); ok {
+		tokens.CachedTokens = int(cu.CachedTokens())
+	}
+	if cc, ok := usage.(llm.CacheCreationReportingUsage); ok {
+		tokens.CacheCreationTokens = int(cc.CacheCreationTokens())
+	}
+	if cr, ok := usage.(llm.CostReportingUsage); ok {
+		if amount, currency, ok := cr.Cost(); ok {
+			tokens.Cost = &amount
+			tokens.CostCurrency = currency
+		}
+	}
+	return tokens
+}

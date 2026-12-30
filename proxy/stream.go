@@ -272,32 +272,13 @@ func (s *Server) streamChatCompletion(
 		interruption.PartialUsage = tracker.Reported()
 	}
 
-	usage := tracker.Usage()
-	streamTokensUsed := &TokenUsage{
-		PromptTokens:     int(usage.PromptTokens()),
-		CompletionTokens: int(usage.CompletionTokens()),
-		TotalTokens:      int(usage.TotalTokens()),
-	}
-	type cachedUsageStream interface{ CachedTokens() int64 }
-	if cu, ok := usage.(cachedUsageStream); ok {
-		streamTokensUsed.CachedTokens = int(cu.CachedTokens())
-	}
-	if cc, ok := usage.(llm.CacheCreationReportingUsage); ok {
-		streamTokensUsed.CacheCreationTokens = int(cc.CacheCreationTokens())
-	}
-	if cr, ok := usage.(llm.CostReportingUsage); ok {
-		if amount, currency, ok := cr.Cost(); ok {
-			streamTokensUsed.Cost = &amount
-			streamTokensUsed.CostCurrency = currency
-		}
-	}
 	// The status stays 200: the client was sent 200 headers the moment the first
 	// chunk arrived, and an interruption cannot take them back. Interruption is
 	// what tells a hook the exchange did not complete.
 	proxyRes := &ProxyResponse{
 		StatusCode:   http.StatusOK,
 		Body:         nil,
-		TokensUsed:   streamTokensUsed,
+		TokensUsed:   tokenUsageOf(tracker.Usage()),
 		Interruption: interruption,
 	}
 	if interruption == nil {
