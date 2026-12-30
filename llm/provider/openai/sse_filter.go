@@ -48,10 +48,21 @@ type sseFilter struct {
 	// pending is the part of the current event not read yet.
 	pending []byte
 	err     error
+	done    bool
 }
 
 func newSSEFilter(src io.ReadCloser) *sseFilter {
 	return &sseFilter{src: src, reader: sse.NewReader(src)}
+}
+
+// endedWithoutDone reports a missing [DONE] only when we observed the
+// stream. A caller-supplied SDK client may not use the SSE filter.
+func endedWithoutDone(res *http.Response) bool {
+	if res == nil {
+		return false
+	}
+	filter, ok := res.Body.(*sseFilter)
+	return ok && !filter.done
 }
 
 func (f *sseFilter) Read(p []byte) (int, error) {
@@ -60,6 +71,11 @@ func (f *sseFilter) Read(p []byte) (int, error) {
 			return 0, f.err
 		}
 		event, err := f.reader.Next()
+		// The SDK consumes [DONE] without exposing it as a chunk. Some
+		// servers close immediately after the marker, without a blank line.
+		if bytes.Equal(bytes.TrimSpace(event.Data), []byte("[DONE]")) {
+			f.done = true
+		}
 		if err != nil {
 			f.err = err
 			return 0, err

@@ -176,6 +176,7 @@ func (c *ChatCompletionClient) ChatCompletionStream(ctx context.Context, funcs .
 		// be followed by a usage-only chunk: it is kept for the completion
 		// chunk.
 		var finish llm.FinishReason
+		var finished bool
 
 		for stream.Next() {
 			chunk := stream.Current()
@@ -211,6 +212,9 @@ func (c *ChatCompletionClient) ChatCompletionStream(ctx context.Context, funcs .
 
 			choice := chunk.Choices[0]
 			delta := choice.Delta
+			if choice.FinishReason != "" {
+				finished = true
+			}
 			if reason := llm.ParseOpenAIFinishReason(choice.FinishReason); reason != "" {
 				finish = reason
 			}
@@ -259,8 +263,8 @@ func (c *ChatCompletionClient) ChatCompletionStream(ctx context.Context, funcs .
 			}
 		}
 
+		var streamErr error
 		if err := stream.Err(); err != nil {
-			var streamErr error
 			// httpRes is set as soon as the response headers arrive, so a
 			// failure happening once the stream is flowing would otherwise be
 			// rewritten into an HTTPError carrying the 200 of the stream and an
@@ -272,6 +276,16 @@ func (c *ChatCompletionClient) ChatCompletionStream(ctx context.Context, funcs .
 			} else {
 				streamErr = errors.WithStack(err)
 			}
+		} else if !finished && endedWithoutDone(httpRes) {
+			// Some compatible backends send only [DONE]. A clean EOF with
+			// neither marker can leave text or tool arguments cut in half.
+			if err := ctx.Err(); err != nil {
+				streamErr = errors.WithStack(err)
+			} else {
+				streamErr = errors.WithStack(llm.NewHTTPError(http.StatusBadGateway, "openai: the stream ended before the model finished its answer"))
+			}
+		}
+		if streamErr != nil {
 			if usageReported.Load() {
 				sendTerminal(llm.NewErrorStreamChunkWithUsage(streamErr, currentUsage()))
 			} else {

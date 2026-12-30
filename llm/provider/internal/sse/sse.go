@@ -34,9 +34,9 @@ func NewReader(r io.Reader) *Reader {
 // Next returns the next event that carries data. Comments, retry and id
 // fields are skipped, and so is an event whose data is empty, such as a lone
 // "data:": the specification does not dispatch it. At the end of the stream
-// it returns io.EOF; an event left unterminated by the end of the stream is
-// dropped, as the specification requires: it is what a connection cut
-// mid-event leaves.
+// it returns io.EOF together with any unterminated event. Do not dispatch
+// that event: it may be cut mid-data. A caller can still recognize a
+// complete end marker when the server omitted the final blank line.
 func (r *Reader) Next() (Event, error) {
 	var (
 		event   Event
@@ -68,5 +68,5 @@ func (r *Reader) Next() (Event, error) {
 	if err := r.scanner.Err(); err != nil {
 		return Event{}, err
 	}
-	return Event{}, io.EOF
+	return event, io.EOF
 }
